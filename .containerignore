@@ -5,3 +5,5 @@ fuzz/corpus/
 fuzz/artifacts/
 reference/
 .git/
+
+.github/

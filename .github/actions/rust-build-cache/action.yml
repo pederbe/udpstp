@@ -1,0 +1,23 @@
+name: Cache Rust builds
+description: Reuse compiled Rust outputs for this build profile and compiler.
+inputs:
+  profile:
+    description: Build profile to share between jobs.
+    required: true
+  save-cache:
+    description: Allow a trusted main run to populate the cache.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - id: compiler
+      shell: bash
+      run: |
+        rustc -vV | sed -n 's/^commit-hash: /revision=/p' >> "$GITHUB_OUTPUT"
+    - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      with:
+        version: v2.4.0
+        cache-key-prefix: kache-${{ inputs.profile }}-${{ steps.compiler.outputs.revision }}
+        cache-executables: true
+        save-cache: ${{ inputs.save-cache == 'true' && github.repository == 'pederbe/udpstp' && github.ref == 'refs/heads/main' }}
+        pr-comment: false

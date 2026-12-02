@@ -4,8 +4,12 @@
 #
 #   podman build -f contrib/container/Containerfile -t udpstp .
 
+# CI supplies Cargo's cached archives as a named build context.
+FROM scratch AS cargo-archives
+
 FROM docker.io/library/rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS build
 WORKDIR /src
+COPY --from=cargo-archives / /usr/local/cargo/registry/cache/
 COPY . .
 RUN cargo build --release --locked -p udpstp
 
