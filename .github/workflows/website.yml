@@ -39,8 +39,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26.14.0'
-          cache: npm
-          cache-dependency-path: website/package-lock.json
+          package-manager-cache: false
+      - id: website-downloads
+        uses: ./.github/actions/website-download-cache
       - uses: taiki-e/install-action@v2
         with:
           tool: mdbook@0.5.4
@@ -48,6 +49,18 @@ jobs:
         run: UDPSTP_SITE_REF="$GITHUB_SHA" bash scripts/build-site.sh
       - name: Check the committed social image against its source
         run: node website/render.mjs "$RUNNER_TEMP/social-check" --check-social
+      - name: Save npm downloads
+        if: github.repository == 'pederbe/udpstp' && github.ref == 'refs/heads/main' && steps.website-downloads.outputs.npm-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.website-downloads.outputs.npm-path }}
+          key: ${{ steps.website-downloads.outputs.npm-key }}
+      - name: Save Chrome for the website
+        if: github.repository == 'pederbe/udpstp' && github.ref == 'refs/heads/main' && steps.website-downloads.outputs.chrome-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/puppeteer/chrome
+          key: ${{ steps.website-downloads.outputs.chrome-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: website-${{ github.sha }}

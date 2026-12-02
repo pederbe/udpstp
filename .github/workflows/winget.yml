@@ -32,6 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - uses: ./.github/actions/cargo-download-cache
       - name: Require submission setup
         if: inputs.submit
         shell: bash
@@ -89,7 +90,7 @@ jobs:
             $env:Path = [Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'))
             $binary = (Get-Command udpstp).Source
             if ((Get-FileHash $binary).Hash -ne (Get-FileHash artifacts/udpstp.exe).Hash) { throw 'Installed executable differs from the release' }
-            cargo run --locked -p xtask -- release-smoke $binary ($env:TAG.Substring(1)) "$env:RUNNER_TEMP/winget-smoke"
+            cargo run --locked -p xtask -- release-smoke $binary ($env:TAG.Substring(1)) (Join-Path $env:LOCALAPPDATA 'udpstp-winget-smoke')
             if ($LASTEXITCODE -ne 0) { throw 'Installed command check failed' }
           } finally {
             winget uninstall --name udpstp --exact --disable-interactivity
