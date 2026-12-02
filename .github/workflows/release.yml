@@ -41,6 +41,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - uses: ./.github/actions/cargo-download-cache
       - run: rustup target add ${{ matrix.target }}
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         if: matrix.target != 'x86_64-apple-darwin'
@@ -52,17 +53,20 @@ jobs:
       - name: Generate third-party notices
         shell: bash
         run: sh scripts/release-notices.sh "${{ matrix.target }}"
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        if: matrix.zig || matrix.musl
+        with:
+          tool: cargo-zigbuild@0.23.4
+          fallback: none
       - name: Build (zigbuild)
         if: matrix.zig
         run: |
           python3 -m pip install ziglang==0.15.2
-          cargo install --locked --version 0.23.4 cargo-zigbuild
           cargo zigbuild --release --locked -p udpstp --target ${{ matrix.target }}.${{ matrix.zig }}
       - name: Build (zigbuild, static musl)
         if: matrix.musl
         run: |
           python3 -m pip install ziglang==0.15.2
-          cargo install --locked --version 0.23.4 cargo-zigbuild
           cargo zigbuild --release --locked -p udpstp --target ${{ matrix.target }}
       - name: Build
         if: ${{ !matrix.zig && !matrix.musl }}
@@ -201,6 +205,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - uses: ./.github/actions/cargo-download-cache
       - name: Require the release-plz draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -212,9 +217,12 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: cargo-cyclonedx@0.5.9
+          fallback: none
       - name: SBOM
         run: |
-          cargo install --locked --version 0.5.9 cargo-cyclonedx
           cargo cyclonedx --format json --spec-version 1.5 --describe binaries --target all --manifest-path Cargo.toml
           cp udpstp_bin.cdx.json "dist/udpstp-${GITHUB_REF_NAME}.cdx.json"
       # The Homebrew formula is rendered from the archives' checksums, then
