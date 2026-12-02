@@ -50,6 +50,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/cargo-download-cache
       - name: Download and verify the frozen assets
         run: |
           set -euo pipefail
