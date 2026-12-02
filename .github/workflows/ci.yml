@@ -2,6 +2,19 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - fuzz/Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/config.toml
+      - contrib/container/**
+      - .dockerignore
+      - .containerignore
+      - .github/actions/rust-build-cache/action.yml
+      - .github/workflows/ci.yml
   workflow_dispatch:
 
 permissions:
@@ -61,7 +74,7 @@ jobs:
   docs:
     name: Documentation
     needs: select
-    if: needs.select.outputs.full == 'false'
+    if: github.event_name != 'push' && needs.select.outputs.full == 'false'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -70,12 +83,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: ./.github/actions/cargo-download-cache
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      - uses: ./.github/actions/rust-build-cache
         with:
-          version: v2.1.1
-          cache-key-prefix: kache-${{ github.job }}
-          cache-executables: true
-          pr-comment: false
+          profile: check
       - run: cargo run --locked --package xtask -- links
       - run: cargo run --locked --package xtask -- glossary
 
@@ -94,33 +104,35 @@ jobs:
       # Installs the toolchain pinned in rust-toolchain.toml.
       - run: rustup toolchain install
       - uses: ./.github/actions/cargo-download-cache
-      # Pull-request caches are isolated to that PR's merge ref.
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      - uses: ./.github/actions/rust-build-cache
         with:
-          version: v2.1.1
-          cache-key-prefix: kache-${{ github.job }}
-          cache-executables: true
-          pr-comment: false
+          profile: check
+          save-cache: 'true'
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         if: runner.os == 'Linux'
         with:
           tool: git-cliff@2.14.2
       - run: cargo fmt --all --check
+        if: github.event_name != 'push'
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Initialize Windows PowerShell fixtures
-        if: runner.os == 'Windows'
+        if: github.event_name != 'push' && runner.os == 'Windows'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $PSVersionTable.PSVersion
           Get-Command Get-Acl | Select-Object Name, Source
           [Security.AccessControl.FileSecurity]::new() | Out-Null
-      - run: cargo test --locked --workspace
-      - run: cargo test --locked -p udpstp --features fault-injection --test faults
-      - run: cargo test --locked -p udpstp --example setup_flood
+      - run: cargo test --locked --workspace ${{ github.event_name == 'push' && '--no-run' || '' }}
+      - run: cargo test --locked -p udpstp --features fault-injection --test faults ${{ github.event_name == 'push' && '--no-run' || '' }}
+      - run: cargo test --locked -p udpstp --example setup_flood ${{ github.event_name == 'push' && '--no-run' || '' }}
+      - run: cargo build --locked -p xtask
+        if: github.event_name == 'push'
       - name: Traceability check
+        if: github.event_name != 'push'
         run: cargo run --locked --package xtask -- req
       - name: Conformance summary is up to date
+        if: github.event_name != 'push'
         shell: bash
         run: |
           if [ -n "$(git status --porcelain -- docs/conformance/summary.md docs/conformance/interop-masks.toml)" ]; then
@@ -129,13 +141,15 @@ jobs:
             exit 1
           fi
       - name: Documentation links
+        if: github.event_name != 'push'
         run: cargo run --locked --package xtask -- links
       - name: Glossary terms
+        if: github.event_name != 'push'
         run: cargo run --locked --package xtask -- glossary
       # Expanded Linux integration runs once, on x64. ARM keeps native
       # workspace and installer checks, plus release-archive qualification.
       - name: Documentation and a dry-run publish
-        if: matrix.os == 'ubuntu-26.04'
+        if: github.event_name != 'push' && matrix.os == 'ubuntu-26.04'
         env:
           RUSTDOCFLAGS: -D warnings
         run: |
@@ -150,7 +164,7 @@ jobs:
       # system service gets: the Server must still read each Test
       # Connection's Receive Buffer Overflows and log them.
       - name: systemd unit
-        if: matrix.os == 'ubuntu-26.04'
+        if: github.event_name != 'push' && matrix.os == 'ubuntu-26.04'
         run: |
           scripts/systemd-check.sh
           sudo install -m 755 target/debug/udpstp /usr/local/bin/udpstp
@@ -169,11 +183,38 @@ jobs:
           sudo journalctl -u udpstp-server -o cat --no-pager | grep '"event":"DataPhaseEnded"' | grep -q '"receive_buffer_overflows":' || { echo "No Receive Buffer Overflows under the unit"; sudo journalctl -u udpstp-server --no-pager; exit 1; }
       # The Server's container image: built, serving a Test with
       # the host's network, and stopping on SIGTERM.
+      - name: Locate Cargo archives for the container
+        if: matrix.os == 'ubuntu-26.04'
+        id: container-archives
+        run: |
+          mkdir -p "$HOME/.cargo/registry/cache"
+          printf 'path=%s/.cargo/registry/cache\n' "$HOME" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: matrix.os == 'ubuntu-26.04'
+        with:
+          version: v0.39.1
+          driver-opts: image=moby/buildkit:v0.34.0@sha256:b059f8d7226d0b326bc871af489a5dddf65e36af4d20d14251b072974d9ee87c
+      - name: Build the server image
+        if: matrix.os == 'ubuntu-26.04'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          file: contrib/container/Containerfile
+          build-contexts: cargo-archives=${{ steps.container-archives.outputs.path }}
+          load: ${{ github.event_name != 'push' }}
+          provenance: false
+          tags: localhost/udpstp:check
+          cache-from: type=gha,scope=udpstp-server-linux-x64
+          cache-to: ${{ github.repository == 'pederbe/udpstp' && github.ref == 'refs/heads/main' && 'type=gha,scope=udpstp-server-linux-x64,mode=max,ignore-error=true' || '' }}
       - name: Container image
-        if: matrix.os == 'ubuntu-26.04'
-        run: scripts/container-check.sh target/debug/udpstp
+        if: github.event_name != 'push' && matrix.os == 'ubuntu-26.04'
+        env:
+          UDPSTP_CONTAINER_ENGINE: docker
+        run: scripts/container-check.sh target/debug/udpstp localhost/udpstp:check
       - name: Network-namespace tier
-        if: matrix.os == 'ubuntu-26.04'
+        if: github.event_name != 'push' && matrix.os == 'ubuntu-26.04'
         run: |
           # Ubuntu restricts unprivileged user namespaces for unconfined programs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -181,10 +222,10 @@ jobs:
       # The install scripts, against a fake release served from
       # 127.0.0.1; the install job runs install.sh on other distributions.
       - name: Install script
-        if: runner.os != 'Windows'
+        if: github.event_name != 'push' && runner.os != 'Windows'
         run: sh scripts/install-test.sh
       - name: Install script (Windows PowerShell and PowerShell 7)
-        if: runner.os == 'Windows'
+        if: github.event_name != 'push' && runner.os == 'Windows'
         shell: powershell
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-test.ps1
@@ -195,7 +236,7 @@ jobs:
       # changed: its configuration, a Test, its stop during a Test, a
       # failed start, and its removal.
       - name: Windows service
-        if: runner.os == 'Windows'
+        if: github.event_name != 'push' && runner.os == 'Windows'
         shell: powershell
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows-service-check.ps1 -Udpstp target/debug/udpstp.exe -AllowMachineChanges
@@ -208,7 +249,7 @@ jobs:
   install:
     name: Install script (${{ matrix.distribution }})
     needs: select
-    if: needs.select.outputs.full == 'true'
+    if: github.event_name != 'push' && needs.select.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -243,7 +284,7 @@ jobs:
   audit:
     name: Dependency audit
     needs: select
-    if: needs.select.outputs.full == 'true'
+    if: github.event_name != 'push' && needs.select.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -266,18 +307,24 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: git-cliff@2.14.2
-      - name: Build and test with rust-version
+      - name: Install the oldest supported Rust
         run: |
           msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$msrv" --profile minimal
-          cargo "+$msrv" test --locked --workspace
+          printf 'RUSTUP_TOOLCHAIN=%s\n' "$msrv" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/rust-build-cache
+        with:
+          profile: msrv
+          save-cache: 'true'
+      - name: Build and test with rust-version
+        run: cargo test --locked --workspace ${{ github.event_name == 'push' && '--no-run' || '' }}
 
   # The OB-UDPST v9.1.0 build interop tests run against (docs/testing.md,
   # "The pinned OB-UDPST build"), on Linux only.
   obudpst:
     name: OB-UDPST
     needs: select
-    if: needs.select.outputs.full == 'true'
+    if: github.event_name != 'push' && needs.select.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -291,7 +338,7 @@ jobs:
   website:
     name: Website
     needs: select
-    if: needs.select.outputs.website == 'true'
+    if: github.event_name != 'push' && needs.select.outputs.website == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -300,12 +347,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: ./.github/actions/cargo-download-cache
-      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      - uses: ./.github/actions/rust-build-cache
         with:
-          version: v2.1.1
-          cache-key-prefix: kache-${{ github.job }}
-          cache-executables: true
-          pr-comment: false
+          profile: website
       - uses: actions/setup-node@v7
         with:
           node-version: '26.14.0'
@@ -327,7 +371,7 @@ jobs:
 
   ci:
     name: CI
-    if: always() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private)
+    if: always() && github.event_name != 'push' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private)
     needs: [select, docs, check, install, audit, msrv, obudpst, website]
     runs-on: ubuntu-latest
     timeout-minutes: 5
