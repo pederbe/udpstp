@@ -1,0 +1,41 @@
+name: Cargo download cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - fuzz/Cargo.lock
+      - .github/actions/cargo-download-cache/action.yml
+      - .github/workflows/cargo-download-cache.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    name: Cargo downloads (${{ matrix.os }})
+    if: github.repository == 'pederbe/udpstp' && github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, ubuntu-26.04-arm, windows-2025, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: cargo-downloads
+        uses: ./.github/actions/cargo-download-cache
+      - run: cargo fetch --locked
+        if: steps.cargo-downloads.outputs.cache-hit != 'true'
+      - run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
+        if: matrix.os == 'ubuntu-26.04' && steps.cargo-downloads.outputs.cache-hit != 'true'
+      - name: Save Cargo downloads
+        if: steps.cargo-downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry/cache
+          key: ${{ steps.cargo-downloads.outputs.cache-key }}
