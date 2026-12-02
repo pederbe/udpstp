@@ -1,0 +1,38 @@
+name: Restore website downloads
+description: Restore verified npm package downloads and the required Chrome installation.
+outputs:
+  npm-path:
+    description: npm cache directory for package content and metadata.
+    value: ${{ steps.paths.outputs.npm-cache }}
+  npm-key:
+    description: The key for saving npm downloads.
+    value: ${{ steps.npm.outputs.cache-primary-key }}
+  npm-hit:
+    description: Whether npm downloads matched the current lockfile.
+    value: ${{ steps.npm.outputs.cache-hit }}
+  chrome-key:
+    description: The key for saving the Chrome installation.
+    value: ${{ steps.chrome.outputs.cache-primary-key }}
+  chrome-hit:
+    description: Whether Chrome for the current Puppeteer version was restored.
+    value: ${{ steps.chrome.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: paths
+      shell: bash
+      run: |
+        printf 'npm-cache=%s/_cacache\n' "$(npm config get cache)" >> "$GITHUB_OUTPUT"
+        printf 'arch=%s\n' "$(node -p 'process.arch')" >> "$GITHUB_OUTPUT"
+        printf 'puppeteer=%s\n' "$(node -p 'require("./website/package-lock.json").packages["node_modules/puppeteer"].version')" >> "$GITHUB_OUTPUT"
+    - id: npm
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.paths.outputs.npm-cache }}
+        key: website-npm-${{ runner.os }}-${{ steps.paths.outputs.arch }}-${{ hashFiles('website/package-lock.json') }}
+        restore-keys: website-npm-${{ runner.os }}-${{ steps.paths.outputs.arch }}-
+    - id: chrome
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/puppeteer/chrome
+        key: website-chrome-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.puppeteer }}
