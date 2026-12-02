@@ -299,6 +299,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - uses: ./.github/actions/cargo-download-cache
       - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
         with:
           version: v2.1.1
