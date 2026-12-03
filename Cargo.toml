@@ -65,8 +65,8 @@ assets = [
 # signal: the Server stops on SIGTERM and SIGINT.
 tokio = { workspace = true, features = ["signal"] }
 clap = { workspace = true, features = ["wrap_help", "unicode"] }
-anstream = "1.0.0"
-anstyle-query = "1.1.5"
+anstream = "1.0.1"
+anstyle-query = "1.1.6"
 terminal_size = "0.4.4"
 unicode-width = "0.2.3"
 serde.workspace = true
@@ -204,7 +204,7 @@ tar = { version = "0.4.46", default-features = false }
 # generator.
 getrandom = "0.4.3"
 # Optional measurement-tool profiling, absent from normal builds.
-hotpath = { version = "0.33.1", default-features = false }
+hotpath = { version = "0.33.2", default-features = false }
 # Tests only: a counting global allocator, for the Data Phase Engine's
 # steady-state allocation check (ADR 0008).
 stats_alloc = "0.1.10"
