@@ -4,6 +4,15 @@ User-facing changes in udpstp, including capabilities, installation and compatib
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-04
+
+### Dependencies
+
+- Update rust crate hotpath to 0.33.1 ([#84](https://github.com/pederbe/udpstp/pull/84))
+- Update docker.io/library/rust, node, windows-sys ([#86](https://github.com/pederbe/udpstp/pull/86))
+- Update anstream, anstyle-query, hotpath ([#92](https://github.com/pederbe/udpstp/pull/92))
+
+
 ## [0.4.1] - 2026-11-27
 
 ### Dependencies
