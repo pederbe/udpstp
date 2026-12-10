@@ -38,7 +38,7 @@ jobs:
           save-cache: 'true'
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.14.0'
+          node-version: '26.15.0'
           package-manager-cache: false
       - id: website-downloads
         uses: ./.github/actions/website-download-cache
@@ -88,7 +88,7 @@ jobs:
           path: target/site/public
       - uses: actions/setup-node@v7
         with:
-          node-version: '26.14.0'
+          node-version: '26.15.0'
       - name: Require the checked main revision and deploy its retained files
         env:
           GH_TOKEN: ${{ github.token }}
