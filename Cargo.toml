@@ -180,7 +180,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"
 serde_json = "1.0.157"
 # The bench tooling's JSON objects, in document order.
-indexmap = "2.14.2"
+indexmap = "2.15.0"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "json", "std"] }
 # The Server's log file, rotated daily.
@@ -189,8 +189,8 @@ tracing-appender = "0.2.5"
 # define_windows_service! macro, which expands `unsafe` into the caller
 # (ADR 0014).
 windows-service = "0.8.1"
-tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
-socket2 = { version = "0.6.5", features = ["all"] }
+tokio = { version = "1.54.2", features = ["rt", "net", "time", "sync", "macros"] }
+socket2 = { version = "0.6.7", features = ["all"] }
 nix = { version = "0.32.0", default-features = false }
 # `time` only because rustix 1.1.5 fails to build `net` alone on Linux
 # (its socket timeouts need the `timespec` module that `time` enables).

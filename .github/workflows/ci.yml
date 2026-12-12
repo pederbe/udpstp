@@ -108,7 +108,7 @@ jobs:
         with:
           profile: check
           save-cache: 'true'
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
         if: runner.os == 'Linux'
         with:
           tool: git-cliff@2.14.2
@@ -304,7 +304,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/cargo-download-cache
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
         with:
           tool: git-cliff@2.14.2
       - name: Install the oldest supported Rust
