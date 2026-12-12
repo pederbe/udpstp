@@ -4,6 +4,15 @@ User-facing changes in udpstp, including capabilities, installation and compatib
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-12
+
+### Dependencies
+
+- Update hotpath, serde-saphyr, serde_json, taiki-e/install-action ([#97](https://github.com/pederbe/udpstp/pull/97))
+- Update getrandom, serde_json ([#98](https://github.com/pederbe/udpstp/pull/98))
+- Update hotpath, taiki-e/install-action ([#101](https://github.com/pederbe/udpstp/pull/101))
+
+
 ## [0.4.2] - 2026-12-04
 
 ### Dependencies
