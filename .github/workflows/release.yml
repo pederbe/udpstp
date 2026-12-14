@@ -56,7 +56,7 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         if: matrix.zig || matrix.musl
         with:
-          tool: cargo-zigbuild@0.24.1
+          tool: cargo-zigbuild@0.25.0
           fallback: none
       - name: Build (zigbuild)
         if: matrix.zig
