@@ -184,7 +184,7 @@ indexmap = "2.15.0"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "json", "std"] }
 # The Server's log file, rotated daily.
-tracing-appender = "0.2.5"
+tracing-appender = "0.2.6"
 # A Windows service's dispatcher and control handler, without its
 # define_windows_service! macro, which expands `unsafe` into the caller
 # (ADR 0014).
