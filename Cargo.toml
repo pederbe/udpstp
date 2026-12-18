@@ -173,10 +173,10 @@ udpstp-req = { path = "crates/udpstp-req" }
 # udpstp-bench uses it.
 bench-rounds = { path = "crates/bench-rounds" }
 hmac = { version = "0.13.0", features = ["zeroize"] }
-sha2 = "0.11.2"
+sha2 = "0.11.3"
 zeroize = { version = "1.9.2", features = ["derive", "serde"] }
 clap = { version = "4.6.10", features = ["derive"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 serde_json = "1.0.157"
 # The bench tooling's JSON objects, in document order.
