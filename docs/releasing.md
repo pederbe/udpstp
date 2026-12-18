@@ -46,6 +46,13 @@ container provenance. The summary distinguishes WinGet review from a merged
 manifest. After acceptance a Windows job checks the public WinGet source. To verify locally, run
 `winget show --id pederbe.udpstp --exact --source winget` on Windows.
 
+Scheduled checks allow the previous Homebrew release while the daily
+[tap updater](https://github.com/pederbe/homebrew-tap/actions/workflows/update-udpstp.yml)
+is pending. They verify its four archive hashes and report the pending update
+in the summary. They require the latest formula once an updater run created
+after publication finishes or the release is 36 hours old, whichever comes
+first. Manual checks always require the latest formula.
+
 If a check fails, inspect the corresponding publication job and verify the
 latest tag before retrying that channel. Run the checks again after it catches
 up. These read-only checks do not publish or install packages.
