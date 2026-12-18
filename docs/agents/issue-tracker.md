@@ -6,7 +6,7 @@ Use the repository's [GitHub Issues](https://github.com/pederbe/udpstp/issues) f
 
 For a bug, include the udpstp version, operating system, command and relevant configuration, expected behavior and observed result. Remove Shared Keys and other private data from logs. For interoperability reports, include the peer implementation and version.
 
-Discuss substantial changes before implementing them. Link related public issues from a pull request and explain its behavior and validation. [CONTRIBUTING.md](../../CONTRIBUTING.md) describes the contribution conventions.
+Link related public issues from a pull request and explain its behavior and validation. [CONTRIBUTING.md](../../CONTRIBUTING.md) describes the contribution conventions.
 
 Report vulnerabilities through [private vulnerability reporting](https://github.com/pederbe/udpstp/security/advisories/new), following [SECURITY.md](../../SECURITY.md).
 

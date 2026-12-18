@@ -1,6 +1,6 @@
 # Contributing to udpstp
 
-Bug reports, interoperability reports, questions and documentation improvements are welcome. Before starting a substantial code change, open or comment on an issue so the work fits the project.
+Bug reports, interoperability reports, questions and documentation improvements are welcome.
 
 Report security problems through [private vulnerability reporting](https://github.com/pederbe/udpstp/security/advisories/new), following [SECURITY.md](SECURITY.md).
 
