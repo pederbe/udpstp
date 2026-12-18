@@ -51,17 +51,54 @@ jobs:
             curl -fsSL --retry 3 "https://udpstp.com/$file" -o "$file"
             gh api "repos/$GITHUB_REPOSITORY/contents/install/$file?ref=main" --jq .content | base64 -d | cmp - "$file"
           done
-      - name: Verify Cargo and Homebrew
+      - name: Verify Cargo
         if: always() && steps.release.outcome == 'success'
         run: |
           curl -fsSL --retry 3 https://index.crates.io/ud/ps/udpstp |
             jq -se --arg v "$VERSION" 'map(select(.yanked == false)) | last | .vers == $v'
-          gh api repos/pederbe/homebrew-tap/contents/Formula/udpstp.rb --jq .content | base64 -d > formula.rb
-          grep -F "/download/$TAG/udpstp-$TAG" formula.rb
+      - name: Verify Homebrew
+        if: always() && steps.release.outcome == 'success'
+        run: |
+          tap=repos/pederbe/homebrew-tap
+          read_formula() {
+            gh api "$tap/contents/Formula/udpstp.rb" --jq .content | base64 -d > formula.rb || return 1
+            sed -nE 's|^  base = "https://github\.com/pederbe/udpstp/releases/download/(v[0-9]+\.[0-9]+\.[0-9]+)/udpstp-\1"$|\1|p' formula.rb
+          }
+
+          formula=$(read_formula)
+          expected=$TAG
+          sums=assets/SHA256SUMS
+          if [[ "$formula" != "$TAG" && "$GITHUB_EVENT_NAME" == schedule ]]; then
+            # The daily tap updater may have run before publication. Allow one
+            # cycle plus scheduling delay, only until a post-release run finishes.
+            published=$(jq -er .published_at release.json)
+            age=$(( $(date +%s) - $(date -d "$published" +%s) ))
+            if (( age >= 0 && age < 36 * 3600 )); then
+              runs="$tap/actions/workflows/update-udpstp.yml/runs"
+              completed=$(gh api "$runs?branch=main&status=completed&created=%3E$published&per_page=1" --jq .total_count)
+              if [[ "$completed" == 0 ]]; then
+                expected=$(gh api "repos/$GITHUB_REPOSITORY/releases" |
+                  jq -er --arg published "$published" 'map(select(.draft == false and .prerelease == false and .published_at < $published)) | max_by(.published_at).tag_name')
+                [[ "$expected" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+                sums=previous-SHA256SUMS
+                gh release download "$expected" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -O "$sums"
+              else
+                # Publication can finish between reading the tap and checking runs.
+                formula=$(read_formula)
+              fi
+            fi
+          fi
+          if [[ "$formula" != "$expected" ]]; then
+            echo "Expected Homebrew $expected, found ${formula:-an invalid formula}" >&2
+            exit 1
+          fi
           for target in {aarch64,x86_64}-{apple-darwin,unknown-linux-gnu}; do
             hash=$(grep -F -A1 "url \"#{base}-$target.tar.gz\"" formula.rb | tail -1 | cut -d '"' -f2)
-            grep -Fx "$hash  udpstp-$TAG-$target.tar.gz" assets/SHA256SUMS
+            grep -Fx "$hash  udpstp-$expected-$target.tar.gz" "$sums"
           done
+          if [[ "$expected" != "$TAG" ]]; then
+            echo "Homebrew still serves $expected. Waiting for the [tap updater](https://github.com/pederbe/homebrew-tap/actions/workflows/update-udpstp.yml) to publish $TAG." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Verify apt and dnf indexes
         if: always() && steps.release.outcome == 'success'
         run: |
