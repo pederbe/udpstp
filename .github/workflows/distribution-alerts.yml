@@ -1,0 +1,68 @@
+name: Distribution alerts
+
+on:
+  workflow_run:
+    workflows:
+      - Release-plz
+      - Release
+      - Release archive checks
+      - Package repository
+      - Release container
+      - Website
+      - WinGet
+      - Distribution checks
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'pederbe/udpstp' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["push","schedule","release","workflow_dispatch"]'), github.event.workflow_run.event) &&
+      contains(fromJSON('["failure","timed_out","cancelled","action_required","startup_failure","stale"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      # No checkout, artifacts or logs from the triggering run.
+      - name: Notify the maintainer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+          REF_NAME: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT"
+          title="udpstp delivery $RESULT in $WORKFLOW (run $RUN_ID, attempt $ATTEMPT)"
+          if [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then title="$title for $REF_NAME"; fi
+
+          # Even a run that stopped before its first job needs an alert.
+          details=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") |
+              "- [Job \(.id)](\(.html_url)) " + (([.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name][0] // .name) | gsub("[^a-zA-Z0-9 .,()/_-]"; " "))' || true)
+          body=$(cat <<BODY
+          ## Problem
+
+          @pederbe, $WORKFLOW ended with status $RESULT. Delivery may be incomplete.
+
+          ## Desired outcome
+
+          Check the affected channel and the latest release before retrying. Confirm whether publication already succeeded.
+
+          ## Evidence
+
+          [Open run $RUN_ID, attempt $ATTEMPT]($run)
+
+          $details
+          BODY
+          )
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues" \
+            -f title="$title" -f body="$body" -f 'assignees[]=pederbe' --jq .html_url
