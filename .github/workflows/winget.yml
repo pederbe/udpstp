@@ -42,14 +42,6 @@ jobs:
         run: |
           test "$ENABLED" = true || { echo 'WinGet submission is disabled' >&2; exit 1; }
           test -n "$TOKEN" || { echo 'WINGET_TOKEN is not configured in distribution' >&2; exit 1; }
-      - name: Retire superseded WinGet submissions
-        if: inputs.submit
-        shell: bash
-        env:
-          TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          WINGET_FORK_TOKEN: ${{ secrets.WINGET_FORK_TOKEN }}
-        run: cargo run --locked -p xtask -- winget-cleanup "${TAG#v}" --submit
       - name: Download and verify the published Windows executable
         shell: bash
         env:
@@ -138,6 +130,14 @@ jobs:
           GITHUB_TOKEN="$GH_TOKEN" "$WINGET_SUBMIT" submit "artifacts/manifests/p/pederbe/udpstp/${TAG#v}" --dry-run
           cargo run --locked -p xtask -- winget-submit \
             "artifacts/manifests/p/pederbe/udpstp/${TAG#v}" pederbe.udpstp "${TAG#v}" "$mode"
+      - name: Retire older submissions only after catalog admission
+        if: inputs.submit
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          WINGET_FORK_TOKEN: ${{ secrets.WINGET_FORK_TOKEN }}
+        run: cargo run --locked -p xtask -- winget-cleanup "${TAG#v}" --submit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

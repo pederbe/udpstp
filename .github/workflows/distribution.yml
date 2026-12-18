@@ -1,0 +1,114 @@
+name: Distribution checks
+
+on:
+  schedule:
+    - cron: '24 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  attestations: read
+  packages: read
+
+jobs:
+  reconcile:
+    outputs:
+      admitted: ${{ steps.winget.outputs.admitted }}
+    if: github.repository == 'pederbe/udpstp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Select the latest published release
+        id: release
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release.json
+          tag=$(jq -er .tag_name release.json)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+          echo "## Distribution of $tag" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify portable downloads, cargo-binstall and OpenWrt inputs
+        if: always() && steps.release.outcome == 'success'
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets
+          cd assets
+          sha256sum -c SHA256SUMS
+          for target in {x86_64,aarch64}-{apple-darwin,unknown-linux-gnu,unknown-linux-musl} armv7-unknown-linux-musleabihf; do
+            test -s "udpstp-$TAG-$target.tar.gz"
+          done
+          test -s "udpstp-$TAG-x86_64-pc-windows-msvc.zip"
+          test -s udpstp.exe
+          test -s udpstp-x86_64.pkg.tar.zst
+      - name: Verify public installers
+        if: always() && steps.release.outcome == 'success'
+        run: |
+          for file in install.sh install.ps1; do
+            curl -fsSL --retry 3 "https://udpstp.com/$file" -o "$file"
+            gh api "repos/$GITHUB_REPOSITORY/contents/install/$file?ref=main" --jq .content | base64 -d | cmp - "$file"
+          done
+      - name: Verify Cargo and Homebrew
+        if: always() && steps.release.outcome == 'success'
+        run: |
+          curl -fsSL --retry 3 https://index.crates.io/ud/ps/udpstp |
+            jq -se --arg v "$VERSION" 'map(select(.yanked == false)) | last | .vers == $v'
+          gh api repos/pederbe/homebrew-tap/contents/Formula/udpstp.rb --jq .content | base64 -d > formula.rb
+          grep -F "/download/$TAG/udpstp-$TAG" formula.rb
+          for target in {aarch64,x86_64}-{apple-darwin,unknown-linux-gnu}; do
+            hash=$(grep -F -A1 "url \"#{base}-$target.tar.gz\"" formula.rb | tail -1 | cut -d '"' -f2)
+            grep -Fx "$hash  udpstp-$TAG-$target.tar.gz" assets/SHA256SUMS
+          done
+      - name: Verify apt and dnf indexes
+        if: always() && steps.release.outcome == 'success'
+        run: |
+          for arch in amd64 arm64; do
+            curl -fsSL --retry 3 "https://packages.udpstp.com/apt/dists/stable/main/binary-$arch/Packages" |
+              grep -Fx "Version: $VERSION-1"
+          done
+          base=$(curl -fsSL --retry 3 https://packages.udpstp.com/rpm/mirrorlist)
+          [[ "$base" =~ ^https://packages\.udpstp\.com/rpm/snapshots/[a-f0-9]+/$ ]]
+          primary=$(curl -fsSL --retry 3 "${base}repodata/repomd.xml" | grep -oE 'repodata/[a-f0-9]+-primary.xml.zst')
+          curl -fsSL --retry 3 "$base$primary" | zstd -dc > packages.xml
+          for arch in aarch64 x86_64; do grep -F "udpstp-$VERSION-1.$arch.rpm" packages.xml; done
+      - name: Verify latest container provenance
+        if: always() && steps.release.outcome == 'success'
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          gh attestation verify "oci://ghcr.io/$GITHUB_REPOSITORY:latest" --repo "$GITHUB_REPOSITORY" \
+            --source-ref "refs/tags/$TAG" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-container.yml"
+      - name: Check WinGet admission separately from submission
+        id: winget
+        if: always() && steps.release.outcome == 'success'
+        run: |
+          repo=microsoft/winget-pkgs
+          if gh api "repos/$repo/contents/manifests/p/pederbe/udpstp/$VERSION/pederbe.udpstp.yaml" > /dev/null 2>error; then
+            echo "admitted=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "WinGet manifest accepted for $TAG" >> "$GITHUB_STEP_SUMMARY"
+          else
+            grep -F 'HTTP 404' error || { cat error >&2; exit 1; }
+            gh pr list -R "$repo" --author pederbe --search 'pederbe.udpstp in:title' --state open \
+              --json url,title > pending.json
+            jq -e 'length == 1' pending.json || { echo "Check WinGet submission for $TAG"; exit 1; }
+            jq -r '.[] | "Awaiting WinGet review for [\(.title)](\(.url))"' pending.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  catalog:
+    needs: reconcile
+    if: always() && needs.reconcile.outputs.admitted != ''
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Verify the accepted version in the public WinGet source
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.reconcile.outputs.admitted }}
+        run: |
+          Install-PSResource -Name Microsoft.WinGet.Client -Scope CurrentUser -Repository PSGallery -TrustRepository
+          Import-Module Microsoft.WinGet.Client
+          Repair-WinGetPackageManager -Latest -Force
+          winget show --source winget --id pederbe.udpstp --exact --version $env:VERSION --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw 'Accepted manifest unavailable in the WinGet source' }
