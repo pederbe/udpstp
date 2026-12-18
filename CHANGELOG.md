@@ -4,6 +4,21 @@ User-facing changes in udpstp, including capabilities, installation and compatib
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-18
+
+### Dependencies
+
+- Update indexmap, socket2, taiki-e/install-action, tokio ([#103](https://github.com/pederbe/udpstp/pull/103))
+- Update cargo-zigbuild, serde-saphyr ([#105](https://github.com/pederbe/udpstp/pull/105))
+- Update tar, tracing, tracing-subscriber ([#106](https://github.com/pederbe/udpstp/pull/106))
+- Update taiki-e/install-action, tracing-appender ([#108](https://github.com/pederbe/udpstp/pull/108))
+- Update docker.io/library/rust, kunobi-ninja/kache-action, node, serde, sha2 ([#112](https://github.com/pederbe/udpstp/pull/112))
+
+### Documentation
+
+- Remove the issue prerequisite for substantial changes ([#115](https://github.com/pederbe/udpstp/pull/115))
+
+
 ## [0.4.3] - 2026-12-12
 
 ### Dependencies
