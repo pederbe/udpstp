@@ -8,14 +8,17 @@ generates its portable manifest, and checks validation, installation, authentica
 loopback operation and removal on Windows. With submission enabled it uses
 Komac to submit the version, then completes and reads back the PR description.
 
-Before checking the Windows package, submission runs close the owner's unmerged
-WinGet PRs for older udpstp versions and delete their submission branches. Cleanup
-uses the existing submission and fork credentials. It verifies that each PR
-adds only one older udpstp manifest and that its branch still matches the PR's
-commit. A retry finishes branch cleanup for PRs already closed by an earlier
-attempt. Current and newer versions, merged PRs, catalog removals, metadata
-repairs and other packages stay intact.
 Only the latest stable application release can submit or update a WinGet PR.
+While a previous version awaits review, leave its PR and branch intact.
+The job summary links to that submission. After Microsoft accepts it, dispatch
+the latest stable tag with submission enabled to catch up. A new release can
+also do this. Cleanup runs after submission and requires the selected version
+in the upstream manifest repository before retiring older submissions.
+
+GitHub read failures receive bounded retries for transient errors. After a
+Komac failure, inspect the reported branch or PR before retrying. If the
+description changes during preparation, the job rebuilds it from the fresh
+text. A changed commit or repeated conflict requires inspection.
 
 The [WinGet workflow](../.github/workflows/winget.yml) provides a preparation-only
 route and a separate submission action. Its inputs and environment declarations
@@ -26,6 +29,19 @@ edits. The CLA checkbox reflects Microsoft's official check and never signs an
 agreement. Microsoft controls catalog admission.
 
 The [Release workflow](../.github/workflows/release.yml) builds the archives, native packages and verification files described here. Distribution channels become available when their first release is published. See [Installing udpstp](guides/installing-udpstp.md) for availability and installation instructions.
+
+## Check published channels
+
+Run [Distribution checks](../.github/workflows/distribution.yml) manually after
+publication or inspect its daily run. The job compares the latest release with
+public downloads, installers, package indexes, the Homebrew tap, Cargo and
+container provenance. The summary distinguishes WinGet review from a merged
+manifest. After acceptance a Windows job checks the public WinGet source. To verify locally, run
+`winget show --id pederbe.udpstp --exact --source winget` on Windows.
+
+If a check fails, inspect the corresponding publication job and verify the
+latest tag before retrying that channel. Run the checks again after it catches
+up. These read-only checks do not publish or install packages.
 
 ## Release process
 

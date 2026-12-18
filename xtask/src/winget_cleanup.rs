@@ -1,4 +1,4 @@
-//! Retire superseded udpstp submissions before delivering the current release.
+//! Preserve pending submissions until a newer release is in the catalog.
 use super::winget_submission::{REPO, Result, api, gh, gh_with_token};
 use serde_json::{Value, json};
 
@@ -49,13 +49,76 @@ pub(super) fn require_latest(selected: &str) -> Result<()> {
 trait Github {
     fn read(&self, endpoint: &str) -> Result<Value>;
     fn list(&self, endpoint: &str) -> Result<Vec<Value>>;
+    fn published(&self, selected: &str) -> Result<bool>;
     fn check_fork_credential(&self) -> Result<()>;
     fn close(&self, number: u64) -> Result<()>;
     fn delete(&self, branch: &str, head: &str) -> Result<()>;
 }
 
 struct Cli;
+pub(super) fn pending(selected: &str) -> Result<bool> {
+    pending_on(&Cli, selected)
+}
+
+// Inspect the owner's fork directly. Search may lag behind a Komac write.
+fn pending_on(github: &impl Github, selected: &str) -> Result<bool> {
+    let latest = version(selected)?;
+    for branch in github.list(&format!("repos/{FORK}/branches?per_page=100"))? {
+        let name = branch["name"].as_str().ok_or("missing branch name")?;
+        if !name.to_ascii_lowercase().starts_with("pederbe.udpstp-") {
+            continue;
+        }
+        let prs = github.list(&format!(
+            "repos/{REPO}/pulls?state=all&head={OWNER}:{}&per_page=100",
+            encode(name)
+        ))?;
+        if prs.is_empty() && name.starts_with(&format!("pederbe.udpstp-{selected}-")) {
+            return Err(format!("Inspect existing branch {name} before resubmission").into());
+        }
+        for pr in prs {
+            if pr["state"] != "open" {
+                continue;
+            }
+            let number = pr["number"].as_u64().ok_or("missing PR number")?;
+            let files = github.list(&format!("repos/{REPO}/pulls/{number}/files?per_page=100"))?;
+            if let Some(old) = manifest_version(&files)? {
+                if version(old)? >= latest {
+                    return Err(format!(
+                        "PR #{number} already exists, retry after search catches up"
+                    )
+                    .into());
+                }
+                let message = format!(
+                    "WinGet review pending for {old}. Keeping https://github.com/{REPO}/pull/{number} open. Submit {selected} after approval."
+                );
+                println!("{message}");
+                if let Some(path) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+                    use std::io::Write;
+                    writeln!(
+                        std::fs::OpenOptions::new()
+                            .append(true)
+                            .create(true)
+                            .open(path)?,
+                        "{message}"
+                    )?;
+                }
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 impl Github for Cli {
+    fn published(&self, selected: &str) -> Result<bool> {
+        match api(&format!(
+            "repos/{REPO}/contents/{PREFIX}{selected}/pederbe.udpstp.yaml"
+        )) {
+            Ok(file) => Ok(file["type"] == "file"),
+            Err(e) if e.to_string().contains("HTTP 404") => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
     fn read(&self, endpoint: &str) -> Result<Value> {
         api(endpoint)
     }
@@ -188,6 +251,10 @@ fn cleanup(github: &impl Github, selected: &str, submit: bool) -> Result<()> {
         selected,
     )?;
     let latest = version(selected)?;
+    if !github.published(selected)? {
+        println!("Keeping earlier submissions until {selected} is in the WinGet catalog.");
+        return Ok(());
+    }
     if github.read("user")?["login"] != OWNER {
         return Err("WinGet cleanup requires the submission owner's account".into());
     }
@@ -254,6 +321,9 @@ fn cleanup(github: &impl Github, selected: &str, submit: bool) -> Result<()> {
                 &github.read(&format!("repos/{APPLICATION}/releases/latest"))?,
                 selected,
             )?;
+            if !github.published(selected)? {
+                return Err("Replacement disappeared from the catalog".into());
+            }
             let fresh = github.read(&endpoint)?;
             if !same_submission(&fresh, &pr)
                 || fresh["merged"] != false

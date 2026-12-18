@@ -6,6 +6,7 @@ const HEAD: &str = "1111111111111111111111111111111111111111";
 
 struct Fixture {
     release: Value,
+    published: bool,
     prs: RefCell<BTreeMap<u64, Value>>,
     branches: RefCell<BTreeMap<String, String>>,
     files: BTreeMap<u64, Vec<Value>>,
@@ -18,6 +19,7 @@ impl Fixture {
     fn new() -> Self {
         Self {
             release: json!({"tag_name":"v0.3.0","draft":false,"prerelease":false}),
+            published: true,
             prs: RefCell::new(BTreeMap::new()),
             branches: RefCell::new(BTreeMap::new()),
             files: BTreeMap::new(),
@@ -58,6 +60,9 @@ impl Fixture {
 }
 
 impl Github for Fixture {
+    fn published(&self, _: &str) -> Result<bool> {
+        Ok(self.published)
+    }
     fn read(&self, endpoint: &str) -> Result<Value> {
         match endpoint {
             "user" => Ok(json!({"login":OWNER})),
@@ -274,4 +279,23 @@ fn catalog_removals_and_metadata_repairs_are_not_pending_version_submissions() {
         f.untouched(1);
         assert!(f.writes.borrow().is_empty());
     }
+}
+
+#[test]
+fn pending_review_and_failed_replacement_preserve_submission() {
+    let mut f = Fixture::new();
+    f.published = false;
+    f.add(504089, "0.2.0");
+    let name = "pederbe.udpstp-0.2.0-ABC";
+    f.branches.borrow_mut().clear();
+    f.branches.borrow_mut().insert(name.into(), HEAD.into());
+    f.prs.borrow_mut().get_mut(&504089).unwrap()["head"]["ref"] = name.into();
+    assert!(pending_on(&f, "0.3.0").unwrap());
+    assert!(pending_on(&f, "0.2.0").is_err());
+    cleanup(&f, "0.3.0", true).unwrap();
+    assert!(f.writes.borrow().is_empty());
+    assert_eq!(f.prs.borrow()[&504089]["state"], "open");
+    f.prs.borrow_mut().clear();
+    assert!(pending_on(&f, "0.2.0").is_err());
+    assert!(!pending_on(&f, "0.3.0").unwrap());
 }
