@@ -19,6 +19,38 @@ pub(super) fn gh_with_token(
     input: Option<&Value>,
     token: Option<&str>,
 ) -> Result<String> {
+    let read = input.is_none() && (!args.contains(&"--method") || args.contains(&"GET"));
+    retry_read(read, || invoke(args, input, token))
+}
+
+fn retry_read(read: bool, mut request: impl FnMut() -> Result<String>) -> Result<String> {
+    for delay in [1, 2, 4] {
+        match request() {
+            Err(e) if read && transient(&e.to_string()) => {
+                eprintln!("Transient GitHub error, retrying in {delay}s");
+                std::thread::sleep(std::time::Duration::from_secs(delay));
+            }
+            result => return result,
+        }
+    }
+    request()
+}
+
+fn transient(message: &str) -> bool {
+    [
+        "HTTP 500",
+        "HTTP 502",
+        "HTTP 503",
+        "HTTP 504",
+        "HTTP 429",
+        "connection reset",
+        "i/o timeout",
+    ]
+    .iter()
+    .any(|s| message.contains(s))
+}
+
+fn invoke(args: &[&str], input: Option<&Value>, token: Option<&str>) -> Result<String> {
     let mut command = Command::new("gh");
     if let Some(token) = token {
         command.env("GH_TOKEN", token);
@@ -301,6 +333,9 @@ pub fn run(args: &[String]) -> Result<()> {
         Err(e) => return Err(e),
     }
     let mut number = find_pr(package, version)?;
+    if number.is_none() && mode == "--submit" && super::winget_cleanup::pending(version)? {
+        return Ok(());
+    }
     if number.is_none() && mode == "--submit" {
         super::winget_cleanup::require_latest(version)?;
         if schema != "1.28.0" {
@@ -318,11 +353,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 std::env::var("GH_TOKEN").map_err(|_| "GH_TOKEN is required for submission")?,
             )
             .status()?;
-        // Even if the client fails after creating the PR, a retry will find it.
+        // A nonzero exit can still leave a branch or an open PR. Never replay a write blindly.
         if !status.success() {
-            return Err(
-                "Komac submission failed, retry this version after inspecting its result".into(),
-            );
+            eprintln!("Komac failed, checking for a partial submission");
         }
         for _ in 0..12 {
             number = find_pr(package, version)?;
@@ -331,6 +364,13 @@ pub fn run(args: &[String]) -> Result<()> {
             }
             std::thread::sleep(std::time::Duration::from_secs(5));
         }
+    }
+    if number.is_none() && mode == "--submit" {
+        super::winget_cleanup::pending(version)?;
+        return Err(
+            "No matching PR found after Komac. Inspect the fork before retrying this release"
+                .into(),
+        );
     }
     let evidence = match (
         std::env::var("GITHUB_REPOSITORY"),
@@ -344,9 +384,6 @@ pub fn run(args: &[String]) -> Result<()> {
         }
     };
     let Some(number) = number else {
-        if mode == "--submit" {
-            return Err("submitted PR is not searchable yet, retry the same version".into());
-        }
         let template = gh(
             &[
                 "api",
@@ -434,46 +471,55 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_secs(5));
     }
-    let body = pr["body"].as_str().ok_or("missing PR body")?;
-    // Komac creates its own short introduction. Replace only that recognized
-    // generated line with the upstream template, retaining any appended notes.
-    let seeded = if body.starts_with(
-        "### Pull request has been created with [komac](https://github.com/russellbanks/Komac)",
-    ) {
-        let template = gh(
-            &[
-                "api",
-                &format!("repos/{REPO}/contents/.github/PULL_REQUEST_TEMPLATE.md"),
-                "-H",
-                "Accept: application/vnd.github.raw+json",
-            ],
-            None,
-        )?;
-        seed_body(body, &template)?
-    } else {
-        body.to_owned()
-    };
-    let completed = complete_body(&seeded, package, version, &schema, &evidence, cla)?;
-    fs::write("winget-pr-body.md", &completed)?;
-    if mode == "--submit" && completed.trim_end() != body.trim_end() {
-        super::winget_cleanup::require_latest(version)?;
-        if std::env::var("WINGET_CHECKED").as_deref() != Ok("true") {
-            return Err("Windows manifest checks have not passed".into());
+    let mut snapshot = pr.clone();
+    for attempt in 0..3 {
+        let pr = &snapshot;
+        let body = pr["body"].as_str().ok_or("missing PR body")?;
+        // Komac creates its own short introduction. Replace only that recognized
+        // generated line with the upstream template, retaining any appended notes.
+        let seeded = if body.starts_with(
+            "### Pull request has been created with [komac](https://github.com/russellbanks/Komac)",
+        ) {
+            let template = gh(
+                &[
+                    "api",
+                    &format!("repos/{REPO}/contents/.github/PULL_REQUEST_TEMPLATE.md"),
+                    "-H",
+                    "Accept: application/vnd.github.raw+json",
+                ],
+                None,
+            )?;
+            seed_body(body, &template)?
+        } else {
+            body.to_owned()
+        };
+        let completed = complete_body(&seeded, package, version, &schema, &evidence, cla)?;
+        fs::write("winget-pr-body.md", &completed)?;
+        if mode == "--submit" && completed.trim_end() != body.trim_end() {
+            super::winget_cleanup::require_latest(version)?;
+            if std::env::var("WINGET_CHECKED").as_deref() != Ok("true") {
+                return Err("Windows manifest checks have not passed".into());
+            }
+            let current = api(&endpoint)?;
+            if current["head"]["sha"] != sha || current["state"] != "open" {
+                return Err("PR head or state changed during preparation".into());
+            }
+            if current["body"] != pr["body"] {
+                if attempt == 2 {
+                    return Err("PR description keeps changing, retry later".into());
+                }
+                snapshot = current;
+                continue;
+            }
+            gh(
+                &["api", "--method", "PATCH", &endpoint, "--input", "-"],
+                Some(&json!({"body": completed})),
+            )?;
+            if api(&endpoint)?["body"] != completed {
+                return Err("public description readback differs, inspect before retrying".into());
+            }
         }
-        let current = api(&endpoint)?;
-        if current["body"] != pr["body"]
-            || current["head"]["sha"] != sha
-            || current["state"] != "open"
-        {
-            return Err("PR changed during preparation, retry to preserve the latest edits".into());
-        }
-        gh(
-            &["api", "--method", "PATCH", &endpoint, "--input", "-"],
-            Some(&json!({"body": completed})),
-        )?;
-        if api(&endpoint)?["body"] != completed {
-            return Err("public description readback differs, inspect before retrying".into());
-        }
+        break;
     }
     println!("https://github.com/{REPO}/pull/{number} (CLA check accepted: {cla}; mode: {mode})");
     if !cla {
@@ -605,4 +651,20 @@ mod tests {
             "1.2.3"
         ));
     }
+}
+
+#[test]
+fn transient_errors_retry_reads_only() {
+    let mut calls = 0;
+    let mut request = || {
+        calls += 1;
+        if calls < 3 {
+            Err("HTTP 500".into())
+        } else {
+            Ok("recovered".into())
+        }
+    };
+    assert!(retry_read(false, &mut request).is_err());
+    assert_eq!(retry_read(true, &mut request).unwrap(), "recovered");
+    assert!(!transient("HTTP 404"));
 }
