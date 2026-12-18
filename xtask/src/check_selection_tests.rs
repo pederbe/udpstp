@@ -56,22 +56,18 @@ impl Repository {
     }
 
     fn docs_only(&self, base: &str, head: &str) -> bool {
-        let script = include_str!("../../scripts/check-commit.sh");
-        let selector = script
-            .split_once("docs_only() {")
-            .unwrap()
-            .1
-            .split_once("\nif docs_only; then")
-            .unwrap()
-            .0;
-        Command::new("sh")
-            .args(["-c", &format!("docs_only() {{{selector}\ndocs_only")])
-            .env("repo", &self.0)
-            .env("base", base)
-            .env("commit", head)
-            .status()
-            .unwrap()
-            .success()
+        self.plan(base, head).contains("full=false")
+    }
+
+    fn plan(&self, base: &str, head: &str) -> String {
+        let output = Command::new("bash")
+            .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../scripts/check-plan.sh"))
+            .arg(&self.0)
+            .args([base, head])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
     }
 }
 
@@ -161,6 +157,73 @@ fn check_wrapper_passes_only_the_supplied_comparison_base() {
                 "--kill-after=30\n20m\nsh\nscripts/check-commit.sh\n.\nHEAD\n{}\n",
                 base.unwrap_or_default()
             )
+        );
+    }
+}
+
+#[test]
+fn shared_actions_reach_the_site() {
+    for input in [
+        ".github/actions/website-download-cache/action.yml",
+        ".github/actions/rust-build-cache/action.yml",
+        ".github/actions/cargo-download-cache/action.yml",
+    ] {
+        let (repo, base, head) = Repository::new(&[input]);
+        assert_eq!(repo.plan(&base, &head), "full=true\nwebsite=true\n");
+    }
+}
+
+#[test]
+fn gate_requires_exact_decisions_and_results() {
+    let ci = include_str!("../../.github/workflows/ci.yml");
+    let gate = ci
+        .split_once("  ci:\n")
+        .unwrap()
+        .1
+        .split_once("run: |\n")
+        .unwrap()
+        .1;
+    for (full, site, result, pass) in [
+        ("false", "false", "skipped", true),
+        ("false", "true", "success", true),
+        ("false", "true", "skipped", false),
+        ("", "false", "skipped", false),
+        ("false", "invalid", "skipped", false),
+        ("true", "false", "skipped", false),
+    ] {
+        let results = format!(
+            r#"{{"select":{{"result":"success","outputs":{{"full":"{full}","website":"{site}"}}}},"website":{{"result":"{result}"}},"docs":{{"result":"success"}},"check":{{"result":"skipped"}},"install":{{"result":"skipped"}},"msrv":{{"result":"skipped"}},"audit":{{"result":"skipped"}},"obudpst":{{"result":"skipped"}}}}"#
+        );
+        let output = Command::new("bash")
+            .args(["-ec", gate])
+            .env("RESULTS", results)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), pass, "{output:?}");
+    }
+}
+
+#[test]
+fn push_warms_the_same_test_targets_without_execution() {
+    for option in ["", "--no-run"] {
+        let output = Command::new("bash")
+            .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."))
+            .args(["-ec", r#"cargo() { echo "$*"; }; export -f cargo; bash scripts/check-commands.sh tests $OPTION"#])
+            .env("OPTION",option)
+            .output().unwrap();
+        assert!(output.status.success());
+        let expected = [
+            "test --locked --workspace",
+            "test --locked -p udpstp --features fault-injection --test faults",
+            "test --locked -p udpstp --example setup_flood",
+        ]
+        .map(|cmd| format!("{cmd} {option}").trim_end().to_owned());
+        assert_eq!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            expected
         );
     }
 }
