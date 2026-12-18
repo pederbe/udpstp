@@ -32,6 +32,13 @@ The [Release workflow](../.github/workflows/release.yml) builds the archives, na
 
 ## Check published channels
 
+The [distribution alert workflow](../.github/workflows/distribution-alerts.yml)
+assigns a GitHub issue to the maintainer and mentions them when a delivery
+workflow fails, times out or is cancelled. Open the linked attempt to see
+which jobs ran. Check the [Homebrew tap](https://github.com/pederbe/homebrew-tap/issues)
+for alerts from its separate updater. Pending WinGet moderation alone does
+not trigger an alert.
+
 Run [Distribution checks](../.github/workflows/distribution.yml) manually after
 publication or inspect its daily run. The job compares the latest release with
 public downloads, installers, package indexes, the Homebrew tap, Cargo and
