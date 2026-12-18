@@ -12,6 +12,7 @@
 #         documentation checks run.
 set -eu
 
+driver=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "${1:-$(dirname "$0")/..}" && pwd)
 rev=${2:-HEAD}
 base=${3:-}
@@ -37,39 +38,31 @@ git checkout --quiet --force "$commit"
 git clean --quiet -fdx
 echo "Checking $(git log -1 --format='%h %s') on $platform"
 
-# True when every file changed since BASE is documentation that nothing but
-# the link and glossary checks reads. Tests read docs/conformance/,
-# docs/guides/windows.md, and `cargo xtask req` reads docs/conformance/,
-# docs/rfc/ and docs/adr/. Packaging and installers read contrib/; checks and
-# their fixtures remain full inputs even when named Markdown. Add any new reader
-# here. Any other path, or a
-# BASE this repository doesn't have, such as a new branch's zeros, runs
-# every check. Renames list both paths.
-docs_only() {
-    [ -n "$base" ] || return 1
-    changed=$(git -C "$repo" diff --no-renames --name-only "$base" "$commit" 2>/dev/null) || return 1
-    [ -n "$changed" ] || return 1
-    while IFS= read -r path; do
-        case $path in
-        src/* | crates/* | scripts/* | xtask/* | fuzz/* | tools/* | tests/* | fixtures/* | examples/* | contrib/* | .github/* | docs/adr/* | docs/conformance/* | docs/rfc/* | docs/guides/windows.md) return 1 ;;
-        *.md | docs/* | website/*) ;;
-        *) return 1 ;;
-        esac
-    done <<EOF
-$changed
-EOF
+# Prefer the requested revision. For older commits use the committed driver
+# helpers, never files from the caller's dirty working tree.
+helper() {
+    name=$1
+    shift
+    if [ -f scripts/check-plan.sh ] || [ -f scripts/check-commands.sh ]; then
+        bash "scripts/$name.sh" "$@"
+    else
+        code=$(git -C "$driver" show "HEAD:scripts/$name.sh") || exit 1
+        bash -c "$code" "$name" "$@"
+    fi
 }
-if docs_only; then
+run_check() { helper check-commands "$@"; }
+plan=$(helper check-plan "$repo" "$base" "$commit")
+if printf "%s\n" "$plan" | grep -qx full=false; then
     rustup toolchain install
-    cargo run --locked --package xtask -- links
-    cargo run --locked --package xtask -- glossary
+    run_check links
+    run_check glossary
     echo "Documentation checks passed for $(git log -1 --format=%h) on $platform"
     exit 0
 fi
 
 rustup toolchain install
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
+run_check format
+run_check lint
 # Compile macOS-only code from Windows as an additional local check.
 case $platform in
 MINGW* | MSYS* | CYGWIN*)
@@ -77,17 +70,15 @@ MINGW* | MSYS* | CYGWIN*)
     cargo clippy --locked --target aarch64-apple-darwin --workspace --all-targets -- -D warnings
     ;;
 esac
-cargo test --locked --workspace
-cargo test --locked -p udpstp --features fault-injection --test faults
-cargo test --locked -p udpstp --example setup_flood
-cargo run --locked --package xtask -- req
+run_check tests
+run_check req
 if [ -n "$(git status --porcelain -- docs/conformance/summary.md docs/conformance/interop-masks.toml)" ]; then
     git diff -- docs/conformance/summary.md docs/conformance/interop-masks.toml
     echo "docs/conformance/summary.md or interop-masks.toml is stale: run cargo xtask req and commit them"
     exit 1
 fi
-cargo run --locked --package xtask -- links
-cargo run --locked --package xtask -- glossary
+run_check links
+run_check glossary
 # The install scripts, against a fake release served from
 # 127.0.0.1: a second or so on Linux, a few on Windows.
 case $platform in
@@ -114,14 +105,14 @@ esac
 # builds every published crate.
 case $platform in
 Linux)
-    RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
+    run_check doc
     # Verify the application's packaged source in a disposable build directory.
     rm -rf "$CARGO_TARGET_DIR/publish"
     CARGO_TARGET_DIR="$CARGO_TARGET_DIR/publish" cargo publish --locked -p udpstp --dry-run
     rm -rf "$CARGO_TARGET_DIR/publish"
     # The fuzz targets include application source modules and
     # run only with nightly Rust (scripts/fuzz.sh).
-    cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+    run_check fuzz
     ;;
 esac
 # On Linux only: the pinned OB-UDPST build interop tests run against, kept

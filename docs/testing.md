@@ -462,7 +462,10 @@ changes. The tier-specific sections describe their dependencies.
 ## CI
 
 [CI](../.github/workflows/ci.yml) selects the relevant checks for a pull request.
-Its configuration owns the current platform matrix and command sequence.
+Unix workspace tests use `jq` to exercise the CI gate.
+Use `CHECK_BASE=origin/main bash scripts/check.sh --plan` to preview the committed
+comparison. Without a base, local checks stay full. The website flag identifies
+hosted work. The workflow owns the platform matrix and runner setup.
 Platform-specific coverage includes Linux network namespaces and interoperability,
 native Windows service checks and the oldest supported Rust version. Use the
 tier-specific instructions here when reproducing a failure locally.

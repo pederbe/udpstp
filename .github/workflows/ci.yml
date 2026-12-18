@@ -43,33 +43,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test selection and gate
+        run: |
+          CARGO_MANIFEST_DIR="$PWD/xtask" rustc --edition 2024 --test xtask/src/check_selection_tests.rs -o "$RUNNER_TEMP/selector"
+          "$RUNNER_TEMP/selector"
       - id: paths
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          set -euo pipefail
-          full=false
-          website=false
-          if [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            full=true
-            website=true
-          else
-            git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/changed-paths"
-            while IFS= read -r -d '' path; do
-              # Keep the full-input boundary from scripts/check-commit.sh.
-              case "$path" in
-                src/*|crates/*|scripts/*|xtask/*|fuzz/*|tools/*|tests/*|fixtures/*|examples/*|contrib/*|.github/*|docs/adr/*|docs/conformance/*|docs/rfc/*|docs/guides/windows.md) full=true ;;
-                *.md|docs/*|website/*) ;;
-                *) full=true ;;
-              esac
-              case "$path" in
-                website/*|docs/*|GLOSSARY.md|README.md|CONTRIBUTING.md|CHANGELOG.md|SECURITY.md|Cargo*|rust-toolchain.toml|src/*|tests/*|xtask/*|scripts/build-site.sh|install/*|.github/workflows/ci.yml|.github/workflows/website.yml) website=true ;;
-              esac
-            done < "$RUNNER_TEMP/changed-paths"
-          fi
-          printf 'full=%s\nwebsite=%s\n' "$full" "$website" >> "$GITHUB_OUTPUT"
+          if [[ $EVENT == workflow_dispatch ]]; then BASE=; fi
+          bash scripts/check-plan.sh . "$BASE" HEAD >> "$GITHUB_OUTPUT"
 
   docs:
     name: Documentation
@@ -86,8 +71,10 @@ jobs:
       - uses: ./.github/actions/rust-build-cache
         with:
           profile: check
-      - run: cargo run --locked --package xtask -- links
-      - run: cargo run --locked --package xtask -- glossary
+      - run: bash scripts/check-commands.sh links
+        shell: bash
+      - run: bash scripts/check-commands.sh glossary
+        shell: bash
 
   check:
     name: ${{ matrix.os }}
@@ -112,9 +99,11 @@ jobs:
         if: runner.os == 'Linux'
         with:
           tool: git-cliff@2.14.2
-      - run: cargo fmt --all --check
+      - run: bash scripts/check-commands.sh format
+        shell: bash
         if: github.event_name != 'push'
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: bash scripts/check-commands.sh lint
+        shell: bash
       - name: Initialize Windows PowerShell fixtures
         if: github.event_name != 'push' && runner.os == 'Windows'
         shell: powershell
@@ -123,14 +112,14 @@ jobs:
           $PSVersionTable.PSVersion
           Get-Command Get-Acl | Select-Object Name, Source
           [Security.AccessControl.FileSecurity]::new() | Out-Null
-      - run: cargo test --locked --workspace ${{ github.event_name == 'push' && '--no-run' || '' }}
-      - run: cargo test --locked -p udpstp --features fault-injection --test faults ${{ github.event_name == 'push' && '--no-run' || '' }}
-      - run: cargo test --locked -p udpstp --example setup_flood ${{ github.event_name == 'push' && '--no-run' || '' }}
+      - run: bash scripts/check-commands.sh tests ${{ github.event_name == 'push' && '--no-run' || '' }}
+        shell: bash
       - run: cargo build --locked -p xtask
         if: github.event_name == 'push'
       - name: Traceability check
         if: github.event_name != 'push'
-        run: cargo run --locked --package xtask -- req
+        run: bash scripts/check-commands.sh req
+        shell: bash
       - name: Conformance summary is up to date
         if: github.event_name != 'push'
         shell: bash
@@ -142,10 +131,12 @@ jobs:
           fi
       - name: Documentation links
         if: github.event_name != 'push'
-        run: cargo run --locked --package xtask -- links
+        run: bash scripts/check-commands.sh links
+        shell: bash
       - name: Glossary terms
         if: github.event_name != 'push'
-        run: cargo run --locked --package xtask -- glossary
+        run: bash scripts/check-commands.sh glossary
+        shell: bash
       # Expanded Linux integration runs once, on x64. ARM keeps native
       # workspace and installer checks, plus release-archive qualification.
       - name: Documentation and a dry-run publish
@@ -153,11 +144,12 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: |
-          cargo doc --locked --workspace --no-deps
+          bash scripts/check-commands.sh doc
           cargo publish --locked -p udpstp --dry-run
       - name: Fuzz targets build
         if: matrix.os == 'ubuntu-26.04'
-        run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+        run: bash scripts/check-commands.sh fuzz
+        shell: bash
       # The example unit: verified, its exposure checked, and run
       # as a system service, with DynamicUser= and its key credential,
       # serving a Test. Its ProcSubset=pid hides /proc/net, which only a
@@ -383,8 +375,12 @@ jobs:
           printf '%s\n' "$RESULTS" | jq -e '
             all(.[]; .result == "success" or .result == "skipped") and
             .select.result == "success" and
+            (.select.outputs.full | . == "true" or . == "false") and
+            (.select.outputs.website | . == "true" or . == "false") and
             (if .select.outputs.full == "true" then
-              [.check, .install, .audit, .msrv, .obudpst] | all(.[]; .result == "success")
-            else .docs.result == "success" end) and
+              .docs.result == "skipped" and
+              ([.check, .install, .audit, .msrv, .obudpst] | all(.[]; .result == "success"))
+            else .docs.result == "success" and
+              ([.check, .install, .audit, .msrv, .obudpst] | all(.[]; .result == "skipped")) end) and
             (if .select.outputs.website == "true" then .website.result == "success"
              else .website.result == "skipped" end)'
