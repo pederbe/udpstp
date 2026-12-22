@@ -7,7 +7,7 @@
 # CI supplies Cargo's cached archives as a named build context.
 FROM scratch AS cargo-archives
 
-FROM docker.io/library/rust:1.100.1-slim-bookworm@sha256:2894403668800b13e1f4fb1bc7ef3e24698c7521f25881f689eca511ee1a961e AS build
+FROM docker.io/library/rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS build
 WORKDIR /src
 COPY --from=cargo-archives / /usr/local/cargo/registry/cache/
 COPY . .
