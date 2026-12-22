@@ -43,7 +43,7 @@ jobs:
       - run: rustup toolchain install
       - uses: ./.github/actions/cargo-download-cache
       - run: rustup target add ${{ matrix.target }}
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2
         if: matrix.target != 'x86_64-apple-darwin'
         with:
           tool: cargo-about@0.9.3
@@ -53,10 +53,10 @@ jobs:
       - name: Generate third-party notices
         shell: bash
         run: sh scripts/release-notices.sh "${{ matrix.target }}"
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2
         if: matrix.zig || matrix.musl
         with:
-          tool: cargo-zigbuild@0.25.0
+          tool: cargo-zigbuild@0.25.1
           fallback: none
       - name: Build (zigbuild)
         if: matrix.zig
@@ -217,7 +217,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2
         with:
           tool: cargo-cyclonedx@0.5.10
           fallback: none
