@@ -4,6 +4,13 @@ User-facing changes in udpstp, including capabilities, installation and compatib
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-25
+
+### Dependencies
+
+- Update cargo-zigbuild, docker.io/library/rust, rustix, taiki-e/install-action, tokio, ubuntu ([#121](https://github.com/pederbe/udpstp/pull/121))
+
+
 ## [0.4.4] - 2026-12-18
 
 ### Dependencies
