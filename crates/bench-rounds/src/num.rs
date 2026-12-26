@@ -398,7 +398,7 @@ impl Num {
         let (a, b) = (exact(self)?, exact(other)?);
         // Both are exact floats, so one IEEE division rounds once, as
         // Python's division of two ints does.
-        (b != 0.0).then(|| a / b)
+        (b != 0.0).then_some(a / b)
     }
 }
 
