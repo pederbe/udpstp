@@ -189,7 +189,7 @@ tracing-appender = "0.2.6"
 # define_windows_service! macro, which expands `unsafe` into the caller
 # (ADR 0014).
 windows-service = "0.8.1"
-tokio = { version = "1.55.0", features = ["rt", "net", "time", "sync", "macros"] }
+tokio = { version = "1.55.1", features = ["rt", "net", "time", "sync", "macros"] }
 socket2 = { version = "0.6.7", features = ["all"] }
 nix = { version = "0.32.0", default-features = false }
 # `time` only because rustix 1.1.5 fails to build `net` alone on Linux
@@ -198,7 +198,7 @@ rustix = { version = "1.1.7", features = ["net", "time"] }
 quinn-udp = { version = "0.6.3", default-features = false }
 # The bench tooling's fetched directories, unpacked in-process:
 # flate2's pure-Rust back end, and tar without xattrs.
-flate2 = "1.1.11"
+flate2 = "1.2.0"
 tar = { version = "0.4.47", default-features = false }
 # The bench tooling's random names and keys, from the OS's
 # generator.
