@@ -4,6 +4,13 @@ User-facing changes in udpstp, including capabilities, installation and compatib
 
 ## [Unreleased]
 
+## [0.4.6] - 2027-01-01
+
+### Dependencies
+
+- Update docker.io/library/rust, flate2, katex, release-plz/action, serde-saphyr, taiki-e/install-action, tokio ([#124](https://github.com/pederbe/udpstp/pull/124))
+
+
 ## [0.4.5] - 2026-12-25
 
 ### Dependencies
