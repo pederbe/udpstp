@@ -4,6 +4,12 @@ User-facing changes in udpstp, including capabilities, installation and compatib
 
 ## [Unreleased]
 
+## [0.4.7] - 2027-01-01
+
+### Fixed
+
+- Remove unused Arch binary package dependency ([#128](https://github.com/pederbe/udpstp/pull/128))
+
 ## [0.4.6] - 2027-01-01
 
 ### Dependencies
