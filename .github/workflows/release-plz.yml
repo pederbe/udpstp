@@ -29,13 +29,14 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = push ]; then
-            open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json headRefName \
-              --jq '[.[] | select(.headRefName | startswith("release-plz-"))] | length')
-            if [ "$open" = 0 ]; then
-              echo run=false >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open \
+            --json headRefName,isCrossRepository --jq '[.[] | select(.isCrossRepository | not) |
+              .headRefName | select(startswith("release-plz-"))]')
+          # A recovery PR already has a replacement version and cumulative notes.
+          if jq -e 'any(.[]; startswith("release-plz-recovery-"))' <<< "$open" >/dev/null ||
+              [[ $EVENT == push && $open == '[]' ]]; then
+            echo run=false >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo run=true >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +72,6 @@ jobs:
       contents: write
       pull-requests: read
       actions: write
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,16 +84,16 @@ jobs:
           command: release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      # Workflow-token events do not start other workflows. Dispatch the
-      # binary build explicitly after release-plz has published and tagged it.
-      - name: Build the binary release assets
+      # Workflow-token tags need an explicit dispatch. The tag must name the squash commit.
+      - name: Deliver the tagged release
         if: steps.release-plz.outputs.releases_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASES: ${{ steps.release-plz.outputs.releases }}
         run: |
           set -euo pipefail
-          tag=$(jq -r '.[] | select(.package_name == "udpstp") | .tag' <<< "$RELEASES")
-          if [ -n "$tag" ]; then
-            gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
-          fi
+          tag=$(jq -er 'select(length == 1) | .[0] | select(.package_name == "udpstp" and .tag == ("v"+.version)).tag' <<< "$RELEASES")
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch --no-tags origin "refs/tags/$tag"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f source_sha="$GITHUB_SHA"

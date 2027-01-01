@@ -66,27 +66,45 @@ section. The [release workflow](../.github/workflows/release-plz.yml) owns the
 schedule, release selection and refresh behavior. Required CI checks gate its
 release pull request.
 
-Merging the release pull request publishes the `udpstp` application to crates.io, creates its `vVERSION` tag and creates a GitHub draft release with the dated changelog section. The Release workflow builds and attests the assets, attaches them to that draft, runs the downloaded-archive and native-package qualification, and publishes it after those checks pass. Publication starts the container and signed package repository workflows.
+After the squash merge, release-plz tags the merge commit, creates a draft with
+the dated notes and dispatches Release on that tag. Release retains the verified
+crate and binary assets for 30 days. It attaches the assets to the draft, then
+checks the downloads, attestations and installed packages on each platform.
+Only then can Cargo publish. Its credential provider checks the checksum of the
+archive about to be sent. Release verifies crates.io acceptance before making
+the same draft public, starting container and signed package delivery.
 
 Published notes are already on `main` before tagging, and stay under their dated version heading. Keep `## [Unreleased]` empty. Release-plz manages the application version. Previously published component packages remain available, but receive no new releases. Test helpers, benchmarks, fuzzing and `xtask` are not released. Fuzz targets include application source directly, so their lockfile has no application package version to refresh during releases.
 
-Release-plz uses short-lived trusted-publishing credentials for Cargo uploads.
-The workflow explicitly dispatches the binary build because tags and drafts
-created with the built-in workflow token do not start another workflow. This
-dispatch boundary matters when recovering a partially completed publication.
-
 ### Recovery
 
-If preparation or a Cargo upload fails, fix the reported cause and rerun the original failed Release-plz job to finish still-unpublished packages. Check which versions were accepted before retrying.
+Check the tag's full commit ID, Release run, draft and registry entry together.
+Never move a tag, overwrite an asset or rebuild a published release.
 
-Cargo publication, tag creation and GitHub draft creation are separate operations. If Cargo accepts a version but creating its tag or draft fails, rerunning release-plz does not restore the missing GitHub state. A green retry alone does not establish that the release finished. Recover using the exact source commit from the failed run, cross-checking each version uploaded by that run against its published crate's `.cargo_vcs_info.json`. For versions already accepted by Cargo, restore only missing version tags at that commit with `git tag` and `git push`. For an already-uploaded binary version, restore its missing draft with `gh release create --draft --verify-tag --notes-file`, using the dated changelog section from that same commit. Leave still-unpublished packages to the original job retry. Precreating their tags would cause release-plz to skip their Cargo uploads. Existing tags and drafts must match the intended release. Do not move tags or overwrite published releases.
-
-After restoring missing items for accepted versions, rerun the original Release-plz job for any remaining unpublished packages. If the binary had already been uploaded before that retry, explicitly dispatch Release on its `vVERSION` tag. Otherwise the retry dispatches Release when it newly publishes the binary. Explicit dispatch is also the recovery if dispatching the binary build failed after successful tagging. Rerunning Release-plz alone will not repeat that dispatch for an already-published binary.
-
-If packaging or qualification fails, the GitHub release remains a draft. Rerun the failed Release jobs. Asset uploads replace only files in the unpublished draft. Published releases are immutable.
-
-Use the workflow's current inputs when retrying a delivery stage. A failure
-stops the affected stage and is visible in GitHub Actions.
+- **Missing dispatch.** If the tag exists, release-plz skips it on retry. Verify
+  the tag against the squash commit and the empty draft against its changelog.
+  If draft creation failed, restore only the missing draft with the exact title
+  `udpstp vVERSION` and dated section body. Only when no run exists, dispatch
+  Release on the tag with the full merge commit as `source_sha`.
+- **Interrupted delivery.** Inspect the retained candidate and the draft ID,
+  title, notes and asset digests. Rerun failed jobs in the original run.
+  Staging fills missing files. For an empty `starter` asset, stop uploads and
+  verify its ID, state, zero size and expected name on that unpublished draft.
+  After maintainer approval remove only that placeholder, then retry staging.
+  Stop for a replacement, conflict, missing qualified file or expired evidence.
+- **Accepted crate.** A retry checks the non-yanked registry checksum and
+  source before publishing the draft. Wait for an uncertain result to resolve.
+  Once GitHub is public, retry only the failed channel, including a missed
+  WinGet dispatch. Published releases are immutable.
+- **Source fix.** Leave the failed tag and draft intact. After merging the fix,
+  prepare a higher version on `release-plz-recovery-VERSION` with
+  `release-plz set-version udpstp@VERSION`. Use the dated section from
+  `printf 'UDPSTP_REPOSITORY_CHANGELOG VERSION YYYY-MM-DD PREVIOUS\n' | bash scripts/changelog.sh`
+  with the previous successful version, omitting the leading `v`. Keep one
+  empty Unreleased heading and the published history. Replace any abandoned
+  unpublished section with the cumulative notes. Check the lockfile and submit
+  `chore: release vVERSION` for the usual CI and squash merge. Automatic
+  refresh leaves this recovery PR alone.
 
 ## What a release contains
 

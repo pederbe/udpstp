@@ -6,6 +6,9 @@ on:
       tag:
         type: string
         required: true
+      sums:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -43,6 +46,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
+      SUMS: ${{ inputs.sums }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
@@ -55,7 +59,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          source=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          source=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          if [[ -n "$SUMS" ]]; then test "$source" = "$GITHUB_SHA"; fi
           suffix=tar.gz
           qualification=$RUNNER_TEMP/qualification
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -69,11 +74,11 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets" \
             --pattern "$archive" --pattern SHA256SUMS
           cd "$RUNNER_TEMP/assets"
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
-          else
-            grep -F "  $archive" SHA256SUMS | sha256sum -c -
-          fi
+          checksum=(sha256sum -c -)
+          if [[ "$RUNNER_OS" == macOS ]]; then checksum=(shasum -a 256 -c -); fi
+          # Standalone checks can also inspect a historical release.
+          if [[ -n "$SUMS" ]]; then echo "$SUMS  SHA256SUMS" | "${checksum[@]}"; fi
+          grep -F "  $archive" SHA256SUMS | "${checksum[@]}"
           for file in SHA256SUMS "$archive"; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
@@ -135,7 +140,8 @@ jobs:
           deb=udpstp_${version}-1_${PACKAGE_ARCH}.deb
           rpm=udpstp-${version}-1.${RPM_ARCH}.rpm
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$assets" --pattern "$deb" --pattern "$rpm"
-          source=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          source=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          if [[ -n "$SUMS" ]]; then test "$source" = "$GITHUB_SHA"; fi
           for file in "$deb" "$rpm"; do
             (cd "$assets" && grep -F "  $file" SHA256SUMS | sha256sum -c -)
             gh attestation verify "$assets/$file" --repo "$GITHUB_REPOSITORY" \
