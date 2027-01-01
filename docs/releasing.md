@@ -78,7 +78,7 @@ Published notes are already on `main` before tagging, and stay under their dated
 
 ### Recovery
 
-Check the tag's full commit ID, Release run, draft and registry entry together.
+Check the tag's full commit ID, Release run, draft and crates.io metadata together.
 Never move a tag, overwrite an asset or rebuild a published release.
 
 - **Missing dispatch.** If the tag exists, release-plz skips it on retry. Verify

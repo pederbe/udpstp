@@ -315,7 +315,7 @@ jobs:
       contents: write
       id-token: write
     env:
-      STATE: ${{ needs.stage.outputs.state }}
+      QUALIFIED_DRAFT: ${{ needs.stage.outputs.state }}
       CRATE: ${{ needs.candidate.outputs.crate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -355,7 +355,7 @@ jobs:
         env:
           # A personal token lets publication start container and package delivery.
           GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-          STATE: ${{ needs.stage.outputs.state }}
+          QUALIFIED_DRAFT: ${{ needs.stage.outputs.state }}
           CRATE: ${{ needs.candidate.outputs.crate }}
         run: bash scripts/release.sh publish
       - name: Dispatch WinGet after binary publication

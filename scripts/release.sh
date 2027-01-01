@@ -108,18 +108,18 @@ case $1 in
         echo "state=$state" >> "$GITHUB_OUTPUT"
         ;;
     check)
-        test "$state" = "${STATE:?}"
+        test "$state" = "${QUALIFIED_DRAFT:?}"
         echo "upload=$upload" >> "$GITHUB_OUTPUT"
         ;;
     verify)
-        [[ $state == "${STATE:?}" && $upload == true ]]
+        [[ $state == "${QUALIFIED_DRAFT:?}" && $upload == true ]]
         ;;
     publish)
-        [[ $state == "${STATE:?}" && $upload == false ]]
+        [[ $state == "${QUALIFIED_DRAFT:?}" && $upload == false ]]
         if [[ $draft == true ]]; then
             gh api --method PATCH "$repo/releases/$id" -F draft=false --silent
             release
-            test "$state" = "$STATE"
+            test "$state" = "$QUALIFIED_DRAFT"
             echo published=true >> "$GITHUB_OUTPUT"
         fi
         jq -e '.draft == false and .immutable == true' <<< "$current" >/dev/null
