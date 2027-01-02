@@ -83,8 +83,9 @@ jobs:
         with:
           command: release
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-      # Workflow-token tags need an explicit dispatch. The tag must name the squash commit.
+          # Use the release account for protected tag creation and the draft.
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+      # Dispatch only after verifying that the tag names the squash commit.
       - name: Deliver the tagged release
         if: steps.release-plz.outputs.releases_created == 'true'
         env:
