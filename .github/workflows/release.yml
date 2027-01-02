@@ -2,24 +2,44 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full commit ID of the checked release tag
+        required: true
+        type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  SOURCE_SHA: ${{ inputs.source_sha }}
 
 jobs:
+  preflight:
+    if: github.repository == 'pederbe/udpstp' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-26.04
+    outputs: {draft: "${{ steps.source.outputs.draft }}"}
+    permissions: {contents: write} # Draft visibility requires push access.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - id: source
+        name: Require the checked source and an empty release-plz draft
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: bash scripts/release.sh preflight
+
   # One archive per target. Linux builds link against glibc 2.28 (RHEL 8,
   # Debian 10, Ubuntu 20.04 and later) through cargo-zigbuild, so one
   # binary runs on every current distribution. The musl builds are static,
   # for Alpine, routers and other embedded Linux without glibc.
   build:
-    if: github.repository == 'pederbe/udpstp' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: preflight
     name: ${{ matrix.target }}
     strategy:
       fail-fast: true
@@ -189,15 +209,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Attach assets to the draft for downloaded-archive qualification.
+  # Retain exactly one set for all subsequent jobs, including retries.
   candidate:
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
-    name: Attach release assets
+    if: ${{ !contains(github.ref_name, '-') }}
+    name: Freeze release assets
     needs: [build, arch]
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    outputs:
+      crate: ${{ steps.freeze.outputs.crate }}
+      sums: ${{ steps.freeze.outputs.sums }}
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     steps:
@@ -206,13 +229,8 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: ./.github/actions/cargo-download-cache
-      - name: Require the release-plz draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release view "$GITHUB_REF_NAME" --json isDraft,body |
-            jq -e '.isDraft == true and (.body | length > 0)' > /dev/null
+      - name: Verify the application package
+        run: cargo package --locked --registry crates-io -p udpstp
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -228,14 +246,8 @@ jobs:
       # The Homebrew formula is rendered from the archives' checksums, then
       # listed and attested with them; the tap's updater takes it from here.
       - name: Checksums and Homebrew formula
-        run: |
-          cd dist
-          sha256sum udpstp-* udpstp_* udpstp.exe > SHA256SUMS
-          version=${GITHUB_REF_NAME#v}
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            sh ../contrib/homebrew/render-formula.sh "$version" SHA256SUMS > udpstp.rb
-            sha256sum udpstp.rb >> SHA256SUMS
-          fi
+        id: freeze
+        run: bash scripts/release.sh freeze
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*
@@ -249,6 +261,25 @@ jobs:
             dist/udpstp-*.pkg.tar.zst
             dist/udpstp.exe
           sbom-path: dist/udpstp-${{ github.ref_name }}.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: |
+            dist/*
+            target/package/udpstp-*.crate
+          if-no-files-found: error
+          retention-days: 30
+
+  stage:
+    needs: [preflight, candidate]
+    runs-on: ubuntu-26.04
+    permissions: {contents: write}
+    outputs: {state: "${{ steps.stage.outputs.state }}"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: candidate}
       - name: Install the pinned GitHub CLI
         run: |
           curl -fsSL https://github.com/cli/cli/releases/download/v2.102.0/gh_2.102.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/gh.tar.gz"
@@ -256,38 +287,79 @@ jobs:
           mkdir "$RUNNER_TEMP/gh"
           tar xzf "$RUNNER_TEMP/gh.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/gh"
           echo "$RUNNER_TEMP/gh/bin" >> "$GITHUB_PATH"
-      - name: Upload the candidate assets
+      - id: stage
+        name: Attach missing identical assets to the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release upload "$GITHUB_REF_NAME" --clobber dist/*
+          SUMS: ${{ needs.candidate.outputs.sums }}
+          DRAFT: ${{ needs.preflight.outputs.draft }}
+          CRATE: ${{ needs.candidate.outputs.crate }}
+        run: bash scripts/release.sh stage
 
   qualify:
-    needs: candidate
+    needs: [candidate, stage]
     uses: ./.github/workflows/release-qualify.yml
     permissions:
       contents: write
       attestations: read
     with:
       tag: ${{ github.ref_name }}
+      sums: ${{ needs.candidate.outputs.sums }}
+
+  crate:
+    needs: [candidate, stage, qualify]
+    environment: crates-io
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      QUALIFIED_DRAFT: ${{ needs.stage.outputs.state }}
+      CRATE: ${{ needs.candidate.outputs.crate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: rustup toolchain install
+      - run: cargo build --locked -p xtask
+      - id: check
+        name: Check registry and qualified draft before authentication
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: bash scripts/release.sh check
+      - id: auth
+        if: steps.check.outputs.upload == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish only a missing crate
+        if: steps.check.outputs.upload == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TOKEN: ${{ steps.auth.outputs.token }}
+          PUBLISH_INDEX: https://github.com/rust-lang/crates.io-index
+          PUBLISH_REGISTRY: crates-io
+          CARGO_REGISTRY_CREDENTIAL_PROVIDER: ${{ github.workspace }}/target/debug/xtask
+        # Only the archive already built by cargo package can receive the credential.
+        run: cargo publish --locked --registry crates-io -p udpstp --no-verify
 
   publish:
-    needs: qualify
+    needs: [candidate, stage, qualify, crate]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: write
       actions: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
       - name: Publish the qualified release
+        id: publish
         env:
           # A personal token lets publication start container and package delivery.
           GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          QUALIFIED_DRAFT: ${{ needs.stage.outputs.state }}
+          CRATE: ${{ needs.candidate.outputs.crate }}
+        run: bash scripts/release.sh publish
       - name: Dispatch WinGet after binary publication
+        if: steps.publish.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run winget.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$GITHUB_REF_NAME" -f submit=true

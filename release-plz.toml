@@ -1,5 +1,6 @@
 [workspace]
 # Release the application. Development tooling is never published.
+publish = false # Release uploads the qualified package.
 git_release_enable = false
 changelog_update = false
 release_always = false

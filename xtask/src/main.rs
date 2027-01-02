@@ -2,6 +2,7 @@
 //! Project automation (`cargo xtask <command>`).
 
 mod capture;
+mod credential;
 mod glossary;
 mod kat;
 mod links;
@@ -49,6 +50,7 @@ commands:
 fn main() -> ExitCode {
     let command = std::env::args().nth(1);
     let result = match command.as_deref() {
+        Some("--cargo-plugin") => credential::run(),
         Some("capture") => capture::run(),
         Some("glossary") => match (glossary::run(), release_numbers::run()) {
             (Err(terms), Err(numbers)) => Err(format!("{terms}\n{numbers}")),

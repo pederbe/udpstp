@@ -9,8 +9,17 @@ license.workspace = true
 repository.workspace = true
 homepage = "https://udpstp.com"
 readme = "README.md"
-# Development tooling, fixtures and documentation are maintained in the repository.
-exclude = ["tests/", "src/tests/", "crates/", "xtask/", "fuzz/", "scripts/", "website/", "docs/", "testdata/", "contrib/", "install/"]
+# Release-plz selects commits from packaged files. Include the release
+# recipes and installation inputs even when no Rust source changed.
+exclude = [
+    "tests/", "src/tests/", "crates/", "xtask/", "fuzz/", "website/", "docs/", "testdata/",
+    "scripts/*", "!scripts/release-notices.sh",
+    "install/*", "!install/install.sh", "!install/install.ps1",
+    "contrib/**", "!contrib/aur/render-binary.sh", "!contrib/aur/udpstp-bin/PKGBUILD",
+    "!contrib/aur/udpstp-bin/.SRCINFO", "!contrib/systemd/udpstp-server.service",
+    "!contrib/homebrew/render-formula.sh", "!contrib/homebrew/udpstp.rb",
+    "!contrib/container/Release.Containerfile", "!contrib/container/server.toml",
+]
 keywords = ["capacity", "measurement", "rfc9946", "speedtest", "udp"]
 categories = ["command-line-utilities", "network-programming"]
 
