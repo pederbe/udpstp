@@ -8,8 +8,8 @@
 #   REPO  the repository to check out from (default: the one this script is in)
 #   REV   the commit to check (default: HEAD)
 #   BASE  the commit REV replaces, such as the remote branch's tip. When
-#         every file changed since BASE is documentation, only the
-#         documentation checks run.
+#         only independent documentation or repository metadata changed,
+#         run the documentation checks.
 set -eu
 
 driver=$(cd "$(dirname "$0")" && pwd)

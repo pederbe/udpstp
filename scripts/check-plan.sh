@@ -14,6 +14,10 @@ else
     if [[ ! -s $paths ]]; then full=true; fi
     while IFS= read -r -d '' path; do
         case "$path" in
+          # These workflows monitor published releases. Keep release builds,
+          # shared actions and unknown workflows on the full path.
+          .github/workflows/distribution.yml|.github/workflows/distribution-alerts.yml) ;;
+          renovate.json|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md) ;;
           src/*|crates/*|scripts/*|xtask/*|fuzz/*|tools/*|tests/*|fixtures/*|examples/*|contrib/*|.github/*|docs/adr/*|docs/conformance/*|docs/rfc/*|docs/guides/windows.md) full=true ;;
           *.md|docs/*|website/*) ;;
           *) full=true ;;

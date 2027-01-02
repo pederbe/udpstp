@@ -78,7 +78,7 @@ impl Drop for Repository {
 }
 
 #[test]
-fn only_independent_documentation_selects_documentation_checks() {
+fn independent_documentation_selects_documentation_checks() {
     for path in [
         "README.md",
         "docs/guides/results.md",
@@ -110,6 +110,10 @@ fn only_independent_documentation_selects_documentation_checks() {
         "contrib/systemd/udpstp-server.service",
         "contrib/README.md",
         ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/release-plz.yml",
+        ".github/workflows/release-qualify.yml",
+        ".github/workflows/distribution-new.yml",
         "docs/adr/example.md",
         "docs/conformance/records/example.md",
         "docs/rfc/rfc9946.txt",
@@ -122,6 +126,49 @@ fn only_independent_documentation_selects_documentation_checks() {
         let (repo, base, head) = Repository::new(&["README.md", path]);
         assert!(!repo.docs_only(&base, &head), "mixed change: {path}");
     }
+}
+
+#[test]
+fn repository_metadata_keeps_other_inputs_and_fallback_coverage() {
+    for path in [
+        "renovate.json",
+        ".github/ISSUE_TEMPLATE/bug_report.yml",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/workflows/distribution.yml",
+        ".github/workflows/distribution-alerts.yml",
+    ] {
+        let (repo, base, head) = Repository::new(&[path]);
+        assert_eq!(
+            repo.plan(&base, &head),
+            "full=false\nwebsite=false\n",
+            "{path}"
+        );
+        assert_eq!(repo.plan("", &head), "full=true\nwebsite=true\n");
+        let (repo, base, head) = Repository::new(&["docs/releasing.md", path]);
+        assert_eq!(
+            repo.plan(&base, &head),
+            "full=false\nwebsite=true\n",
+            "{path}"
+        );
+        let (repo, base, head) = Repository::new(&[path, "src/main.rs"]);
+        assert_eq!(
+            repo.plan(&base, &head),
+            "full=true\nwebsite=true\n",
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn renaming_a_release_workflow_to_a_monitor_keeps_full_checks() {
+    let (repo, _, base) = Repository::new(&[".github/workflows/release.yml"]);
+    repo.git(&[
+        "mv",
+        ".github/workflows/release.yml",
+        ".github/workflows/distribution.yml",
+    ]);
+    repo.git(&["commit", "--quiet", "-m", "rename workflow"]);
+    assert!(!repo.docs_only(&base, "HEAD"));
 }
 
 #[test]
