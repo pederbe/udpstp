@@ -158,7 +158,7 @@ The numbered stories below define intended behavior and retain stable identifier
 124. As a maintainer, I want tests on Linux, Windows and macOS scoped per platform, so that every supported platform builds and works.
 125. As a maintainer, I want no `unsafe` code outside the narrowly bounded Windows Shared Key permission adapter approved in ADR 0015, so that protocol, wire, runtime and ordinary application memory safety comes from the compiler while native permission inspection has an explicit reviewed boundary. The bounded production adapter and supported-policy refusal are implemented under ADR 0015.
 126. As a maintainer, I want nightly precision, fuzz, impairment and mutation runs, so that slow checks still run regularly.
-127. As a maintainer, I want release builds for x86_64 and aarch64 Linux, Windows and macOS with attestation and an SBOM, so that users can trust what they install.
+127. As a maintainer, I want release builds for Linux, Windows and macOS with attestation and an SBOM, so that users can trust what they install.
 128. As a maintainer, I want the toolchain to start on the latest stable Rust and then support the last three stable releases, so that users on slightly older toolchains can build it.
 
 ## Implementation decisions

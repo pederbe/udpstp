@@ -12,14 +12,9 @@ class Udpstp < Formula
   base = "https://github.com/pederbe/udpstp/releases/download/v#{version}/udpstp-v#{version}"
 
   on_macos do
-    on_arm do
-      url "#{base}-aarch64-apple-darwin.tar.gz"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-    end
-    on_intel do
-      url "#{base}-x86_64-apple-darwin.tar.gz"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-    end
+    url "#{base}-aarch64-apple-darwin.tar.gz"
+    sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+    depends_on arch: :arm64
   end
 
   on_linux do

@@ -43,7 +43,7 @@ fi
 # The fake release, as the Release workflow lays it out.
 release=$work/release
 mkdir -p "$release"
-for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf x86_64-apple-darwin aarch64-apple-darwin; do
+for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf aarch64-apple-darwin; do
     name=udpstp-$tag-$target
     mkdir "$work/$name"
     printf '#!/bin/sh\necho "udpstp 0.0.0-test"\n' >"$work/$name/udpstp"
@@ -106,6 +106,11 @@ mkdir "$fake"
 # shellcheck disable=SC2016 # The fake uname expands them when it runs.
 printf '#!/bin/sh\nif [ "${1:-}" = -m ]; then echo "$FAKE_ARCH"; else echo "$FAKE_OS"; fi\n' >"$fake/uname"
 chmod 755 "$fake/uname"
+cat >"$fake/sysctl" <<'EOF'
+#!/bin/sh
+[ "$*" = "-n sysctl.proc_translated" ] && echo "$FAKE_TRANSLATED"
+EOF
+chmod 755 "$fake/sysctl"
 bin=$work/no-downloader
 mkdir "$bin"
 link uname getconf sysctl
@@ -181,6 +186,18 @@ nothing "nothing is installed for an unknown architecture" "$work/unknown-arch"
 expect "Windows is sent to install.ps1" fails "irm https://udpstp.com/install.ps1 | iex" \
     env PATH="$fake:$PATH" FAKE_OS=MINGW64_NT-10.0 FAKE_ARCH=x86_64 UDPSTP_INSTALL_BASE_URL="$good" \
     sh "$installer" --to "$work/windows"
+
+expect "a native Mac gets the macOS archive" ok "for aarch64-apple-darwin" \
+    env PATH="$fake:$PATH" FAKE_OS=Darwin FAKE_ARCH=arm64 UDPSTP_INSTALL_BASE_URL="$good" \
+    sh "$installer" --to "$work/mac"
+expect "a translated shell gets the native archive" ok "for aarch64-apple-darwin" \
+    env PATH="$fake:$PATH" FAKE_OS=Darwin FAKE_ARCH=x86_64 FAKE_TRANSLATED=1 UDPSTP_INSTALL_BASE_URL="$good" \
+    sh "$installer" --to "$work/translated"
+expect "an unsupported Mac is refused before download" fails "there is no udpstp release for Darwin on x86_64" \
+    env PATH="$fake:$PATH" FAKE_OS=Darwin FAKE_ARCH=x86_64 FAKE_TRANSLATED=0 UDPSTP_INSTALL_BASE_URL="$good" \
+    sh "$installer" --to "$work/mac-unsupported"
+absent "no download on an unsupported Mac" "Looking for the latest release"
+nothing "nothing is installed on an unsupported Mac" "$work/mac-unsupported"
 
 # Linux without a usable glibc gets the static musl build: armv7 always,
 # and an architecture whose glibc loader this host lacks.
