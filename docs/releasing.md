@@ -48,7 +48,7 @@ manifest. After acceptance a Windows job checks the public WinGet source. To ver
 
 Scheduled checks allow the previous Homebrew release while the daily
 [tap updater](https://github.com/pederbe/homebrew-tap/actions/workflows/update-udpstp.yml)
-is pending. They verify its four archive hashes and report the pending update
+is pending. They verify its three archive hashes and report the pending update
 in the summary. They require the latest formula once an updater run created
 after publication finishes or the release is 36 hours old, whichever comes
 first. Manual checks always require the latest formula.
@@ -114,7 +114,7 @@ Never move a tag, overwrite an asset or rebuild a published release.
 | `udpstp-<tag>-x86_64-unknown-linux-musl.tar.gz`, `…-aarch64-unknown-linux-musl.tar.gz`, `…-armv7-unknown-linux-musleabihf.tar.gz` | Static Linux builds for systems including Alpine and embedded Linux. The armv7 binary is cross-compiled without execution in the release workflow |
 | `udpstp-<tag>-x86_64-pc-windows-msvc.zip` | Windows binary with its C runtime linked statically |
 | `udpstp.exe` | The same Windows binary without an archive |
-| `udpstp-<tag>-aarch64-apple-darwin.tar.gz`, `…-x86_64-apple-darwin.tar.gz` | macOS builds |
+| `udpstp-<tag>-aarch64-apple-darwin.tar.gz` | macOS build |
 | `udpstp_<version>-1_amd64.deb`, `…_arm64.deb`, `udpstp-<version>-1.x86_64.rpm`, `….aarch64.rpm` | Linux packages installing the binary under `/usr/bin`, documentation, licences and a systemd unit. Installation does not enable the service |
 | `udpstp-x86_64.pkg.tar.zst` | Arch Linux package using the qualified release executable, documentation, licences and disabled systemd unit |
 | `udpstp-bin.PKGBUILD`, `udpstp-bin.SRCINFO` | Binary package recipe and metadata with the release version and source checksums |

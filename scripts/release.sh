@@ -81,8 +81,8 @@ case $1 in
         sha256sum udpstp-* udpstp_* udpstp.exe > SHA256SUMS
         sh ../contrib/homebrew/render-formula.sh "$version" SHA256SUMS > udpstp.rb
         sha256sum udpstp.rb >> SHA256SUMS
-        test "$(wc -l < SHA256SUMS)" = 18
-        test "$(find . -mindepth 1 | wc -l)" = 19
+        test "$(wc -l < SHA256SUMS)" = 17
+        test "$(find . -mindepth 1 | wc -l)" = 18
         echo "sums=$(digest SHA256SUMS)" >> "$GITHUB_OUTPUT"
         ;;
     stage)

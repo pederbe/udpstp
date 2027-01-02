@@ -52,8 +52,7 @@ jobs:
           # Built on x86_64, where the binary can't run: no smoke run.
           - { target: armv7-unknown-linux-musleabihf, musl: true, os: ubuntu-24.04, cross: true }
           - { target: x86_64-pc-windows-msvc, os: windows-2025 }
-          - { target: aarch64-apple-darwin, os: macos-15 }
-          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: aarch64-apple-darwin, os: macos-26 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -64,12 +63,8 @@ jobs:
       - uses: ./.github/actions/cargo-download-cache
       - run: rustup target add ${{ matrix.target }}
       - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
-        if: matrix.target != 'x86_64-apple-darwin'
         with:
           tool: cargo-about@0.9.3
-      - name: Install cargo-about with its CLI on Intel macOS
-        if: matrix.target == 'x86_64-apple-darwin'
-        run: cargo install --locked cargo-about --features cli
       - name: Generate third-party notices
         shell: bash
         run: sh scripts/release-notices.sh "${{ matrix.target }}"

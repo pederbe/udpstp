@@ -25,7 +25,20 @@ fn publication_waits_for_every_target_and_the_qualified_draft() {
             .map(|row| row["target"].as_str().unwrap().to_owned())
             .collect::<std::collections::BTreeSet<_>>()
     };
-    assert_eq!(targets(&release["build"]).len(), 8);
+    assert_eq!(
+        targets(&release["build"]),
+        [
+            "aarch64-apple-darwin",
+            "aarch64-unknown-linux-gnu",
+            "aarch64-unknown-linux-musl",
+            "armv7-unknown-linux-musleabihf",
+            "x86_64-pc-windows-msvc",
+            "x86_64-unknown-linux-gnu",
+            "x86_64-unknown-linux-musl",
+        ]
+        .map(String::from)
+        .into()
+    );
     assert_eq!(targets(&release["build"]), targets(&checks["archives"]));
     assert!(RELEASE.contains("if: ${{ !matrix.cross }}"));
     assert!(CHECKS.contains("emulator: qemu-arm"));

@@ -123,7 +123,7 @@ EOF
         */aarch64 | */arm64) arch=aarch64 ;;
         Linux/armv7l | Linux/armv7) arch=armv7 ;;
         *)
-            die "there is no udpstp release for $os on $arch: releases are built for x86_64 and aarch64 (arm64), and for armv7 on Linux. You can $from_source"
+            die "there is no udpstp release for $os on $arch. You can $from_source"
             ;;
     esac
     if [ "$os" = Darwin ]; then
@@ -131,7 +131,8 @@ EOF
         if [ "$arch" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
             arch=aarch64
         fi
-        target=$arch-apple-darwin
+        [ "$arch" = aarch64 ] || die "there is no udpstp release for $os on $arch. You can $from_source"
+        target=aarch64-apple-darwin
     else
         # The gnu builds need glibc 2.28 or later, through its dynamic
         # loader. Everywhere else (musl, an older glibc, armv7) the static
