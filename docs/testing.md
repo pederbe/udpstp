@@ -453,7 +453,7 @@ ARMv7 execution with QEMU. The Release archive checks workflow runs it against
 the retained archives, native package payloads and supported Linux runtime
 baselines. These are functional installation checks, not rate measurements.
 
-Use the workspace commands above for a code change and the relevant tier-specific checks for its behavior. GitHub-hosted checks cover the selected platform and integration requirements. Documentation-only changes run the documentation profile. Packaging, installer, conformance, shared fixture and check-tool changes use the full profile.
+Use the workspace commands above for a code change and the relevant tier-specific checks for its behavior. GitHub-hosted checks cover the selected platform and integration requirements. Changes confined to independent documentation, Renovate configuration, issue and pull request templates, and distribution monitoring run the link and glossary checks. Website inputs also select the website checks. Packaging, installer, conformance, shared fixture and check-tool changes use the full profile.
 
 `scripts/check.sh` checks committed `HEAD` in a clean checkout through
 `scripts/check-commit.sh`. Use the workspace commands above for uncommitted
